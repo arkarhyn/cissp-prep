@@ -1,0 +1,55 @@
+# CISSP Prep: spec
+
+A personal CISSP study site for one learner who already works in cyber security: strong in some domains, new to others. Open it on a phone or a computer and study. The app baselines first, then spends time where the learner is weakest.
+
+## Design principles
+
+1. **Study the outline in force on exam day.** Built on the 2024 outline (effective 2024-04-15). ISC2 replaces it on 2027-04-15; every objective carries an outline version so content can be remapped.
+2. **Think like a manager.** The exam rewards the risk and governance answer, not the hands-on fix. The "ISC2 lens" card, and a `trap` flag on questions whose tempting answer is the technical one.
+3. **Self-rating is not a baseline.** Ratings are checked by questions answered with a confidence level. Sure and wrong = blind spot, the most valuable finding.
+4. **Mocks measure readiness, not memory.** A held-out mock pool is never shown in practice.
+5. **Real exam mechanics in mocks.** No going back, a timer, no feedback until the end. Labelled honestly as a fixed-length simulation, not true CAT.
+6. **Question accuracy.** Writer, checker, two separate reviewers (facts; ambiguity and give-aways), one fixer. A "Flag this question" button feeds the next fix pass.
+7. **Notes stay private.** Study content is public; notes and progress sync only to the learner's own Google Sheet, behind a secret key.
+8. **Original content.** Mapped to the public ISC2 outline, linking free primary sources (ISC2, NIST, OWASP). Nothing copied from books or question banks.
+9. **A readiness rule**, so "feel prepared" becomes a number.
+
+## Features
+
+### 1. Baseline (built)
+1. Self-rate each of the 62 objectives: Know it cold / Rusty / Shaky / New to me.
+2. Diagnostic: 2 questions per objective (one concept, one scenario), in 8 domain chunks, each answered with Sure / Think so / Guess, or "I don't know". Feedback after each item.
+3. Placement per objective: **Blind spot** (any sure-but-wrong) > **Weak** > **Rusty** > **Strong**; rating-only placements are marked tentative.
+4. Results: exam-weighted split, heat map, blind-spot list, study order (exam weight x weakness).
+
+### 2. Study an objective
+- Built: topics checklist, "In my words" notes with prompts, Studied toggle, diagnostic review.
+- Next: Refresher tier (one screen: key points, ISC2 lens, traps, must-memorise) and Deep tier (slides), 5-item check, test-out for Strong objectives, free source links.
+
+### 3. Progress tracker (built, partly)
+States: Studied, Explained (note of 40+ characters), Checked (80%+ on the check, next build), Retained (passed a recheck 7+ days later, next build). Domain bars, exam countdown and weekly pace.
+
+### 4. Today
+Built: study-next queue. Next: a one-tap 15 to 20 minute session (due reviews, next objective, a few questions).
+
+### 5. Review (planned)
+Spaced-repetition flashcards for memorise items; a mistake log where each miss is tagged (didn't know / misread / overthought / technical-vs-manager trap).
+
+### 6. Quizzes and mocks (planned)
+Quiz by objective, domain, mixed, weak spots, missed before. Item kinds: single best answer, ordering, matching. Mocks: Full (125 items, 3 h), Half (60, 90 min), Domain sprint, sampled by domain weight from the held-out pool.
+Readiness rule: two full mocks on unseen items at 75%+, every domain 70%+ over the last 30 days, 90% of objectives Retained.
+
+### 7. Sync (built)
+Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device.
+
+## Build phases
+| Phase | Scope | State |
+|---|---|---|
+| P0 | Shell, outline data, sync, checker, PWA | Built |
+| P1 | Baseline: self-rate, 124 diagnostic items, placement, heat map, tracker, notes | Built |
+| P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Next |
+| P3 | Flashcards, mistake log | |
+| P4 | Mock pool and engine, readiness gauge | |
+| P5 | Outside practice scores, note review, audiobook chapter ticks | |
+
+Content batches follow the learner's baseline: weakest and heaviest domains first.

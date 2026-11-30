@@ -1,0 +1,523 @@
+"use strict";
+/* CISSP Prep. Plain browser JavaScript, no build step.
+ * Data: data/outline.js (OUTLINE) and questions/*.js (QUESTIONS).
+ * Everything the learner does is an event in a local log (localStorage). The
+ * current state is derived by replaying the log, newest wins. When sync is set
+ * up, events are sent to his Google Sheet (apps-script/Code.gs) and events from
+ * other devices are pulled back and merged by id. */
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const app = $("#app");
+
+/* ---------- Content ---------- */
+const DOMAINS = OUTLINE.domains;
+const OBJS = DOMAINS.flatMap(d => d.objectives.map(o => Object.assign({ d }, o)));
+const OBJ = Object.fromEntries(OBJS.map(o => [o.id, o]));
+const DOM = Object.fromEntries(DOMAINS.map(d => [String(d.n), d]));
+const QUESTION = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
+const cmpObj = (a, b) => { const [x1, y1] = a.split(".").map(Number), [x2, y2] = b.split(".").map(Number); return x1 - x2 || y1 - y2; };
+const DIAG = QUESTIONS.filter(q => q.set === "diag").sort((a, b) => cmpObj(a.obj, b.obj) || a.id.localeCompare(b.id));
+const diagFor = id => DIAG.filter(q => q.obj === id);
+const diagDomain = n => DIAG.filter(q => q.obj.split(".")[0] === String(n));
+
+/* ---------- Storage ---------- */
+const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("This browser would not save. Export a backup from Settings."); } };
+
+let EV = lsGet(EV_KEY, []);
+if (!Array.isArray(EV)) EV = [];
+let ACKED = new Set(lsGet(ACK_KEY, []));
+let SYNC = lsGet(SYNC_KEY, null);
+const evIds = () => new Set(EV.map(e => e.id));
+const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => (b % 36).toString(36)).join(""); };
+
+let S;
+function derive() {
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, exam: "" };
+  const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  for (const e of sorted) {
+    switch (e.k) {
+      case "rate": S.rate[e.i] = e.v; break;
+      case "ans": S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; break;
+      case "note": S.note[e.i] = { t: e.t || "", at: e.at }; break;
+      case "st": S.st[e.i] = e.v; break;
+      case "top": S.top[e.i] = e.v; break;
+      case "cfg": if (e.i === "exam") S.exam = e.t || ""; break;
+    }
+  }
+}
+function addEv(k, i, extra) {
+  const e = Object.assign({ id: newId(), at: Date.now(), k, i }, extra || {});
+  EV.push(e); lsSet(EV_KEY, EV); derive(); scheduleFlush(); return e;
+}
+
+/* ---------- Placement ---------- */
+// rate: 3 know it cold, 2 rusty, 1 shaky, 0 new to me.  cf: 2 sure, 1 think so, 0 guess, -1 don't know.
+const PL = {
+  blind:    { label: "Blind spot", tier: "Deep dive", w: 4, tip: "You were sure, and it was wrong. Top priority: ISC2 sees this differently from you." },
+  weak:     { label: "Weak",       tier: "Deep dive", w: 3, tip: "Missed in the diagnostic. Study the full lesson." },
+  rusty:    { label: "Rusty",      tier: "Refresher", w: 2, tip: "Partly there. A refresher and a check should close it." },
+  strong:   { label: "Strong",     tier: "Refresher, or test out", w: 0.5, tip: "Right and confident. Test out with a short check when it arrives." },
+  untested: { label: "Not baselined", tier: "Unknown", w: 2.5, tip: "Rate it and take the diagnostic to place it." }
+};
+const RATE_LBL = ["New to me", "Shaky", "Rusty", "Know it cold"];
+const CF_LBL = { "2": "Sure", "1": "Think so", "0": "Guess", "-1": "Didn't know" };
+function place(id) {
+  const r = S.rate[id];
+  const a = diagFor(id).map(q => S.ans[q.id]).filter(Boolean);
+  if (!a.length) {
+    if (r === undefined) return { p: "untested", tentative: false };
+    return { p: r === 3 ? "strong" : r === 2 ? "rusty" : "weak", tentative: true };
+  }
+  if (a.some(x => !x.ok && x.cf === 2)) return { p: "blind", tentative: false };
+  const k = a.filter(x => x.ok).length / a.length;
+  if (k === 1) return { p: a.every(x => x.cf <= 0) ? "rusty" : "strong", tentative: a.length < 2 };
+  if (k > 0) return { p: r === undefined || r >= 2 ? "rusty" : "weak", tentative: a.length < 2 };
+  return { p: "weak", tentative: a.length < 2 };
+}
+const objWeight = o => o.d.weight / o.d.objectives.length;
+function noteOk(id) { return ((S.note[id] && S.note[id].t) || "").trim().length >= 40; }
+function objStates(id) {
+  return [
+    { k: "Studied", on: S.st[id] === 1 },
+    { k: "Explained", on: noteOk(id) },
+    { k: "Checked", on: false, later: true },
+    { k: "Retained", on: false, later: true }
+  ];
+}
+function queue() {
+  return OBJS.filter(o => S.st[o.id] !== 1)
+    .map(o => { const pl = place(o.id); return { o, pl, score: objWeight(o) * PL[pl.p].w }; })
+    .sort((a, b) => b.score - a.score || cmpObj(a.o.id, b.o.id));
+}
+function baselineStatus() {
+  const rated = OBJS.filter(o => S.rate[o.id] !== undefined).length;
+  const answered = DIAG.filter(q => S.ans[q.id]).length;
+  return { rated, answered, rateDone: rated === OBJS.length, diagDone: DIAG.length > 0 && answered === DIAG.length };
+}
+function weightedSplit() {
+  const out = { strong: 0, rusty: 0, weak: 0, blind: 0, untested: 0 };
+  for (const o of OBJS) out[place(o.id).p] += objWeight(o);
+  return out;
+}
+
+/* ---------- Sync with the Google Sheet ---------- */
+let flushing = false, flushTimer = 0, syncState = "local", syncMsg = "";
+const pending = () => EV.filter(e => !ACKED.has(e.id));
+function setSync(s, msg) {
+  syncState = s; syncMsg = msg || "";
+  const el = $("#sync"); if (!el) return;
+  const n = pending().length;
+  el.dataset.s = !SYNC ? "local" : s === "err" ? "err" : n ? "pend" : "ok";
+  $("span", el).textContent = !SYNC ? "This device" : s === "err" ? "Sync error" : n ? `${n} to sync` : "Synced";
+  el.title = !SYNC ? "Saved on this device only. Set up sync in Settings." : syncMsg || "";
+}
+function scheduleFlush() { setSync(syncState); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 1500); }
+async function flush(opts) {
+  if (!SYNC || flushing) return;
+  let p = pending(); if (!p.length) { setSync("ok"); return; }
+  flushing = true;
+  try {
+    while (p.length) {
+      const batch = p.slice(0, 100);
+      const r = await fetch(SYNC.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: SYNC.key, events: batch }), keepalive: !!(opts && opts.keepalive) && JSON.stringify(batch).length < 60000 });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "rejected");
+      (j.done || []).forEach(id => ACKED.add(id));
+      lsSet(ACK_KEY, Array.from(ACKED));
+      const before = p.length; p = pending();
+      if (p.length >= before) throw new Error("not acknowledged");
+    }
+    setSync("ok", "Synced " + new Date().toLocaleTimeString());
+  } catch (e) { setSync("err", "Sync failed: " + e.message + ". Will retry."); }
+  finally { flushing = false; }
+}
+async function pull() {
+  if (!SYNC) return false;
+  try {
+    const r = await fetch(SYNC.url + "?key=" + encodeURIComponent(SYNC.key) + "&t=" + Date.now());
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "rejected");
+    const have = evIds(); let added = 0;
+    for (const row of j.rows || []) {
+      const [at, k, i, v, ok, cf, t, id] = row;
+      ACKED.add(id);
+      if (have.has(id)) continue;
+      const e = { id, at: Number(at), k, i };
+      if (v !== "" && v != null) e.v = Number(v);
+      if (ok !== "" && ok != null) e.ok = Number(ok);
+      if (cf !== "" && cf != null) e.cf = Number(cf);
+      if (t !== "" && t != null) e.t = String(t);
+      EV.push(e); added++;
+    }
+    lsSet(EV_KEY, EV); lsSet(ACK_KEY, Array.from(ACKED)); derive();
+    setSync("ok", "Pulled " + new Date().toLocaleTimeString());
+    return added > 0;
+  } catch (e) { setSync("err", "Could not reach the Sheet: " + e.message); return false; }
+}
+function parseSyncLink(s) {
+  s = String(s || "").trim();
+  const m = /#sync=([^&\s]+)/.exec(s); if (m) s = decodeURIComponent(m[1]);
+  const bar = s.lastIndexOf("|"); if (bar < 0) return null;
+  const url = s.slice(0, bar).trim(), key = s.slice(bar + 1).trim();
+  if (!/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(url) || key.length < 16) return null;
+  return { url, key };
+}
+async function connect(cfg) {
+  SYNC = cfg; lsSet(SYNC_KEY, SYNC);
+  await pull();
+  if (syncState === "err") return false;
+  await flush();
+  return true;
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush({ keepalive: true }); });
+window.addEventListener("online", () => flush());
+
+/* ---------- Helpers ---------- */
+function toast(msg) {
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#14213D;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;max-width:90vw;font-size:14px"; document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 3200);
+}
+const pill = (p, tentative) => `<span class="pill pl-${p}" title="${esc(PL[p].tip)}">${esc(PL[p].label)}${tentative ? " ?" : ""}</span>`;
+const pct = x => Math.round(x * 100) + "%";
+const daysUntil = d => { if (!d) return null; const t = new Date(d + "T09:00:00"); return Math.ceil((t - Date.now()) / 864e5); };
+const fmtDate = at => new Date(at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: type || "text/plain" }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+const LENS = [
+  "People's safety comes first, always.",
+  "Senior management owns the risk and makes the decision. Security advises.",
+  "Understand the business, the asset and the risk before picking a control.",
+  "Policy and process before technology. Follow the plan rather than improvise.",
+  "Stay inside the law, the contract and your authority. Bring in legal, HR or management rather than act alone.",
+  "Several answers are true. Pick the one that is BEST, FIRST or MOST at the right level: the root cause, not the symptom.",
+  "You are the advisor and manager, not the person at the keyboard."
+];
+const lensCard = () => `<div class="card"><h3 style="margin-top:0">The ISC2 lens</h3><p class="small muted">The exam rewards the manager's answer. Hands-on instincts are the most common trap for practitioners.</p><ol class="small">${LENS.map(l => `<li>${esc(l)}</li>`).join("")}</ol></div>`;
+
+/* ---------- Router ---------- */
+let view = "";
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith("sync=")) { handleSyncHash(h); return; }
+  const [v, a] = h.split("/");
+  view = v || "home";
+  const nav = { rate: "baseline", diag: "baseline", results: "baseline", obj: "map" }[view] || view;
+  $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
+  window.scrollTo(0, 0);
+  switch (view) {
+    case "baseline": return renderBaseline();
+    case "rate": return renderRate(a || "1");
+    case "diag": return renderDiag(a || "1");
+    case "results": return renderResults();
+    case "map": return renderMap();
+    case "obj": return OBJ[a] ? renderObj(a) : renderMap();
+    case "notes": return renderNotes();
+    case "settings": return renderSettings();
+    default: view = "home"; return renderHome();
+  }
+}
+async function handleSyncHash(h) {
+  const cfg = parseSyncLink("#" + h);
+  history.replaceState(null, "", location.pathname + location.search + "#settings");
+  if (!cfg) { toast("That sync link is not valid."); route(); return; }
+  toast("Connecting to your Sheet...");
+  const ok = await connect(cfg);
+  toast(ok ? "Sync is on for this device." : "Saved the link, but the Sheet did not answer. Check Settings.");
+  route();
+}
+window.addEventListener("hashchange", route);
+
+/* ---------- Today ---------- */
+function renderHome() {
+  const b = baselineStatus();
+  const days = daysUntil(S.exam);
+  const q = queue();
+  const done = OBJS.filter(o => S.st[o.id] === 1).length;
+  let html = `<h1>Today</h1>`;
+  if (!b.rateDone || !b.diagDone) {
+    html += `<div class="card hl"><div class="dom">Start here</div><h2 style="margin-top:4px">Baseline: find out where to spend your time</h2>
+      <ol class="steps">
+        <li class="${b.rateDone ? "done" : ""}"><div class="grow"><b>Rate yourself</b> on all ${OBJS.length} objectives <span class="muted small">(${b.rated}/${OBJS.length}, about 10 minutes)</span></div></li>
+        <li class="${b.diagDone ? "done" : ""}"><div class="grow"><b>Diagnostic</b>: two questions per objective, with how sure you are <span class="muted small">(${b.answered}/${DIAG.length}, eight 10 minute chunks)</span></div></li>
+        <li><div class="grow"><b>Results</b>: a heat map and your study order</div></li>
+      </ol>
+      <a class="btn pri" href="${!b.rateDone ? "#rate/" + firstUnrated() : "#diag/" + firstUndiagnosed()}">${!b.rateDone ? (b.rated ? "Continue rating" : "Start rating") : (b.answered ? "Continue diagnostic" : "Start diagnostic")}</a>
+      ${b.answered ? ` <a class="btn" href="#results">See results so far</a>` : ""}</div>`;
+  }
+  html += `<div class="grid2">
+    <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
+      `<div class="big">${days > 0 ? days : 0}</div><div class="muted">days to ${esc(S.exam)}</div><p class="small">${paceLine(days, OBJS.length - done)}</p>`}</div>
+    <div class="card"><div class="dom">Objectives studied</div><div class="big">${done}<span class="muted" style="font-size:18px"> / ${OBJS.length}</span></div><div class="bar" style="margin-top:10px"><i style="width:${pct(done / OBJS.length)}"></i></div><p class="small"><a href="#map">Open the tracker</a></p></div>
+  </div>`;
+  html += `<div class="card"><div class="spread"><h2 style="margin:0">Study next</h2><a class="small" href="#map">All objectives</a></div>
+    <p class="small muted">Ordered by exam weight and weakness. Blind spots come first.</p>
+    <ul class="olist">${q.slice(0, 6).map(({ o, pl }) => objRow(o, pl)).join("")}</ul></div>`;
+  html += lensCard();
+  app.innerHTML = html;
+}
+function paceLine(days, left) {
+  if (days <= 0) return "Exam day has passed. Update the date in Settings.";
+  if (!left) return "Every objective is marked studied. Keep reviewing.";
+  const weeks = Math.max(days - 21, 7) / 7;
+  return `To finish ${left} objectives three weeks before the exam (leaving time for mock exams): about ${Math.ceil(left / weeks)} per week.`;
+}
+const firstUnrated = () => { const o = OBJS.find(o => S.rate[o.id] === undefined); return o ? o.d.n : 1; };
+const firstUndiagnosed = () => { const q = DIAG.find(q => !S.ans[q.id]); return q ? q.obj.split(".")[0] : 1; };
+function objRow(o, pl) {
+  pl = pl || place(o.id);
+  const st = objStates(o.id);
+  return `<li><a href="#obj/${o.id}"><span class="pill">${o.id}</span><span class="t">${esc(o.title)}</span>${pill(pl.p, pl.tentative)}<span class="pips" title="${st.map(s => s.k + (s.on ? ": yes" : ": not yet")).join(", ")}">${st.map(s => `<i class="${s.on ? "on" : ""}"></i>`).join("")}</span></a></li>`;
+}
+
+/* ---------- Baseline ---------- */
+function renderBaseline() {
+  const b = baselineStatus();
+  app.innerHTML = `<h1>Baseline</h1>
+  <p class="muted">Knowing something at work is not the same as knowing ISC2's answer. The baseline checks your own rating against real questions, and the questions you get wrong while sure are the most useful thing it finds.</p>
+  <div class="card"><div class="spread"><h2 style="margin:0">1. Rate yourself</h2><span class="muted small">${b.rated}/${OBJS.length}</span></div>
+    <div class="bar" style="margin:10px 0"><i style="width:${pct(b.rated / OBJS.length)}"></i></div>
+    <p class="small muted">For each objective: Know it cold, Rusty, Shaky, or New to me. Go with your first instinct.</p>
+    <a class="btn ${b.rateDone ? "" : "pri"}" href="#rate/${firstUnrated()}">${b.rateDone ? "Review ratings" : b.rated ? "Continue" : "Start"}</a></div>
+  <div class="card"><div class="spread"><h2 style="margin:0">2. Diagnostic</h2><span class="muted small">${b.answered}/${DIAG.length}</span></div>
+    <p class="small muted">Two questions per objective. After picking an answer, say how sure you are. "I don't know" is a fine answer: it is better than a lucky guess.</p>
+    <ul class="olist">${DOMAINS.map(d => { const qs = diagDomain(d.n), n = qs.filter(q => S.ans[q.id]).length; return `<li><a href="#diag/${d.n}"><span class="pill">D${d.n}</span><span class="t">${esc(d.name)} <span class="muted small">(${d.weight}% of the exam)</span></span><span class="small muted">${qs.length ? `${n}/${qs.length}` : "coming soon"}</span>${qs.length && n === qs.length ? pill("strong").replace("Strong", "Done") : ""}</a></li>`; }).join("")}</ul></div>
+  <div class="card"><h2 style="margin-top:0">3. Results</h2><p class="small muted">A heat map of all ${OBJS.length} objectives and the order to study them. It fills in as you go.</p><a class="btn ${b.diagDone ? "pri" : ""}" href="#results">See results</a></div>
+  ${lensCard()}`;
+}
+
+function renderRate(n) {
+  const d = DOM[n] || DOMAINS[0];
+  const tabs = DOMAINS.map(x => { const r = x.objectives.filter(o => S.rate[o.id] !== undefined).length; return `<a class="btn sm ${String(x.n) === String(d.n) ? "on" : ""}" href="#rate/${x.n}">D${x.n} <span class="muted">${r}/${x.objectives.length}</span></a>`; }).join("");
+  const next = DOMAINS.find(x => x.n > d.n);
+  app.innerHTML = `<h1>Rate yourself</h1>
+  <p class="muted small">How well do you know each objective <i>as ISC2 tests it</i>? Tap one per objective. You can change it any time.</p>
+  <div class="tabs">${tabs}</div>
+  <div class="card"><div class="dom">Domain ${d.n} · ${d.weight}% of the exam</div><h2 style="margin-top:4px">${esc(d.name)}</h2>
+  ${d.objectives.map(o => `<div class="obj" data-obj="${o.id}"><div class="t"><span class="id">${o.id}</span>${esc(o.title)}</div>
+    <div class="topics">${o.topics.map(esc).join(" · ")}</div>
+    <div class="rate">${[3, 2, 1, 0].map(v => `<button data-v="${v}" class="${S.rate[o.id] === v ? "sel" : ""}">${RATE_LBL[v]}</button>`).join("")}</div></div>`).join("")}
+  </div>
+  <div class="row">${next ? `<a class="btn pri" href="#rate/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#diag/${firstUndiagnosed()}">Start the diagnostic</a>`}<a class="btn" href="#baseline">Back to baseline</a></div>`;
+  $$(".rate button", app).forEach(btn => btn.onclick = () => {
+    const box = btn.closest(".obj"), id = box.dataset.obj, v = Number(btn.dataset.v);
+    if (S.rate[id] !== v) addEv("rate", id, { v });
+    $$("button", box).forEach(x => x.classList.toggle("sel", x === btn));
+    const r = d.objectives.filter(o => S.rate[o.id] !== undefined).length;
+    const tab = $(`.tabs a[href="#rate/${d.n}"] .muted`, app); if (tab) tab.textContent = `${r}/${d.objectives.length}`;
+  });
+}
+
+/* ---------- Diagnostic runner ---------- */
+let RUN = null;
+function renderDiag(n) {
+  const d = DOM[n] || DOMAINS[0];
+  const all = diagDomain(d.n);
+  if (!all.length) { app.innerHTML = `<h1>Domain ${d.n} diagnostic</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="#baseline">Back</a></div>`; return; }
+  const retake = location.hash.endsWith("/retake");
+  if (!RUN || RUN.dom !== d.n || RUN.retake !== retake) {
+    const list = retake ? all : all.filter(q => !S.ans[q.id]);
+    RUN = { dom: d.n, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick" };
+  }
+  if (!RUN.list.length || RUN.i >= RUN.list.length) return renderDiagDone(d, all);
+  const q = RUN.list[RUN.i];
+  if (!RUN.order) RUN.order = shuffle([0, 1, 2, 3]);
+  const o = OBJ[q.obj];
+  const fb = RUN.phase === "fb";
+  const a = fb ? S.ans[q.id] : null;
+  app.innerHTML = `<div class="qhead"><a href="#baseline">Baseline</a><span>Domain ${d.n} · ${RUN.i + 1} of ${RUN.list.length}</span></div>
+  <div class="bar" style="margin-bottom:12px"><i style="width:${pct(RUN.i / RUN.list.length)}"></i></div>
+  <div class="card">
+    <div class="dom">${o.id} ${esc(o.title)}</div>
+    <div class="stem">${esc(q.q)}</div>
+    <div class="opts">${RUN.order.map(ix => {
+      let cls = "opt";
+      if (fb) { if (ix === 0) cls += " right"; else if (RUN.pick === ix) cls += " wrong"; }
+      else if (RUN.pick === ix) cls += " sel";
+      return `<button class="${cls}" data-ix="${ix}" ${fb ? "disabled" : ""}>${esc(q.c[ix])}</button>`;
+    }).join("")}</div>
+    ${!fb ? `<div class="conf ${RUN.pick == null ? "hide" : ""}"><div class="lbl">How sure are you?</div><div class="row">
+        <button class="btn" data-cf="2">Sure</button><button class="btn" data-cf="1">Think so</button><button class="btn" data-cf="0">Guess</button></div></div>
+      <p class="small" style="margin-top:12px"><a href="#" id="dk">I don't know this one</a></p>` : feedback(q, a)}
+  </div>
+  ${fb ? `<div class="row"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish domain"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
+  if (!fb) {
+    $$(".opt", app).forEach(b => b.onclick = () => { RUN.pick = Number(b.dataset.ix); $$(".opt", app).forEach(x => x.classList.toggle("sel", x === b)); $(".conf", app).classList.remove("hide"); });
+    $$("[data-cf]", app).forEach(b => b.onclick = () => answer(q, RUN.pick, Number(b.dataset.cf)));
+    $("#dk", app).onclick = e => { e.preventDefault(); answer(q, null, -1); };
+  } else $("#next", app).onclick = () => { RUN.i++; RUN.pick = null; RUN.order = null; RUN.phase = "pick"; renderDiag(d.n); window.scrollTo(0, 0); };
+}
+function answer(q, pick, cf) {
+  const ok = pick === 0;
+  addEv("ans", q.id, { ok: ok ? 1 : 0, cf, t: pick == null ? "" : String(pick) });
+  if (ok) RUN.right++;
+  if (!ok && cf === 2) RUN.blind.push(q.obj);
+  RUN.pick = pick; RUN.phase = "fb";
+  renderDiag(RUN.dom);
+}
+function feedback(q, a) {
+  const pick = a && a.pick !== "" ? Number(a.pick) : null;
+  const ok = a && a.ok;
+  const others = [1, 2, 3].filter(ix => ix !== pick);
+  return `<div class="fb ${ok ? "ok" : "bad"}"><b>${ok ? "Correct" : pick == null ? "Marked as don't know" : "Not the best answer"}${a && !ok && a.cf === 2 ? " · blind spot" : ""}</b>
+    <p class="why">${esc(q.why)}</p>
+    ${pick != null && pick > 0 ? `<p class="why"><b style="display:inline">Your pick:</b> ${esc(q.no[pick - 1])}</p>` : ""}
+    ${q.trap && !ok ? `<div class="trapnote">Trap: the tempting answer here is the hands-on fix. ISC2 wanted the manager's answer.</div>` : ""}
+    <details><summary class="small">Why not the others</summary>${others.map(ix => `<p class="no"><b style="display:inline">${esc(q.c[ix])}:</b> ${esc(q.no[ix - 1])}</p>`).join("")}</details></div>`;
+}
+function renderDiagDone(d, all) {
+  const answered = all.filter(q => S.ans[q.id]);
+  const right = answered.filter(q => S.ans[q.id].ok).length;
+  const blind = all.filter(q => S.ans[q.id] && !S.ans[q.id].ok && S.ans[q.id].cf === 2);
+  const next = DOMAINS.find(x => x.n > d.n && diagDomain(x.n).some(q => !S.ans[q.id])) || DOMAINS.find(x => diagDomain(x.n).some(q => !S.ans[q.id]));
+  RUN = null;
+  app.innerHTML = `<h1>Domain ${d.n} done</h1>
+  <div class="card"><div class="dom">${esc(d.name)}</div><div class="big">${right}<span class="muted" style="font-size:18px"> / ${answered.length} right</span></div>
+  ${blind.length ? `<p>Blind spots (sure, but wrong): ${blind.map(q => `<a href="#obj/${q.obj}">${q.obj}</a>`).join(", ")}</p>` : `<p class="muted">No blind spots in this domain.</p>`}
+  <ul class="olist">${d.objectives.map(o => objRow(o)).join("")}</ul></div>
+  <div class="row">${next ? `<a class="btn pri" href="#diag/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#results">See results</a>`}<a class="btn" href="#results">Results so far</a><a class="btn" href="#diag/${d.n}/retake">Retake this domain</a></div>`;
+}
+
+/* ---------- Results ---------- */
+function renderResults() {
+  const split = weightedSplit();
+  const q = queue();
+  const blind = OBJS.filter(o => place(o.id).p === "blind");
+  const b = baselineStatus();
+  app.innerHTML = `<h1>Baseline results</h1>
+  ${!b.diagDone ? `<p class="muted small">Diagnostic ${b.answered}/${DIAG.length} done. Cells marked ? are placed from your self-rating only.</p>` : ""}
+  <div class="card"><h2 style="margin-top:0">By exam weight</h2>
+    <div class="bar" style="display:flex;height:14px">${["strong", "rusty", "weak", "blind", "untested"].map(p => `<i style="width:${split[p]}%;background:var(--${p})"></i>`).join("")}</div>
+    <div class="legend">${["strong", "rusty", "weak", "blind", "untested"].map(p => `<span><i style="background:var(--${p})"></i>${PL[p].label} ${Math.round(split[p])}%</span>`).join("")}</div>
+    <p class="small muted">Share of the exam's weight in each state. Domain weights come from the ISC2 outline.</p></div>
+  <div class="card"><h2 style="margin-top:0">Heat map</h2>
+    <div class="heat">${DOMAINS.map(d => `<div class="dn">D${d.n} ${esc(d.short)}<small>${d.weight}%</small></div><div class="cells">${d.objectives.map(o => { const pl = place(o.id); return `<a class="cell ${pl.p}" href="#obj/${o.id}" title="${esc(o.id + " " + o.title + ": " + PL[pl.p].label)}">${o.id}${pl.tentative ? "?" : ""}</a>`; }).join("")}</div>`).join("")}</div>
+    <div class="legend">${Object.keys(PL).map(p => `<span><i style="background:var(--${p})"></i>${PL[p].label}: ${PL[p].tier}</span>`).join("")}</div></div>
+  ${blind.length ? `<div class="card hl"><h2 style="margin-top:0">Blind spots</h2><p class="small muted">You were sure, and ISC2 disagrees. These go first.</p><ul class="olist">${blind.map(o => objRow(o)).join("")}</ul></div>` : ""}
+  <div class="card"><h2 style="margin-top:0">Your study order</h2><p class="small muted">Weakness times exam weight. Updates as you study.</p><ul class="olist">${q.slice(0, 12).map(({ o, pl }) => objRow(o, pl)).join("")}</ul><a class="small" href="#map">All objectives</a></div>
+  <div class="row"><a class="btn" href="#rate/1">Review ratings</a><a class="btn" href="#baseline">Baseline</a></div>`;
+}
+
+/* ---------- Objectives tracker ---------- */
+function renderMap() {
+  const done = OBJS.filter(o => S.st[o.id] === 1).length;
+  app.innerHTML = `<h1>Objectives</h1>
+  <p class="muted small">${done} of ${OBJS.length} studied. Each row shows your placement and four steps: Studied, Explained in your words, Checked by a quiz, Retained a week later. Check quizzes and retention arrive with the next build.</p>
+  ${DOMAINS.map(d => { const n = d.objectives.filter(o => S.st[o.id] === 1).length; return `<div class="card"><div class="spread"><div><div class="dom">Domain ${d.n} · ${d.weight}%</div><h2 style="margin:2px 0 0">${esc(d.name)}</h2></div><span class="muted small">${n}/${d.objectives.length}</span></div>
+    <div class="bar" style="margin:10px 0"><i style="width:${pct(n / d.objectives.length)}"></i></div>
+    <ul class="olist">${d.objectives.map(o => objRow(o)).join("")}</ul></div>`; }).join("")}`;
+}
+
+/* ---------- One objective ---------- */
+const NOTE_PROMPTS = [
+  "Explain it to a new analyst in plain words.",
+  "What would ISC2 say a manager does FIRST here?",
+  "Where does your hands-on experience differ from the ISC2 answer?",
+  "What must you memorise (lists, orders, definitions)?"
+];
+let noteTimer = 0;
+function renderObj(id) {
+  const o = OBJ[id], pl = place(id), r = S.rate[id];
+  const dq = diagFor(id);
+  const idx = OBJS.indexOf(o), prev = OBJS[idx - 1], next = OBJS[idx + 1];
+  const note = (S.note[id] && S.note[id].t) || "";
+  app.innerHTML = `<div class="qhead"><a href="#map">Objectives</a><span>${prev ? `<a href="#obj/${prev.id}">${prev.id}</a> · ` : ""}${next ? `<a href="#obj/${next.id}">${next.id}</a>` : ""}</span></div>
+  <div class="dom">Domain ${o.d.n} · ${esc(o.d.name)}</div>
+  <h1><span class="muted">${o.id}</span> ${esc(o.title)}</h1>
+  <div class="row" style="margin:8px 0 4px">${pill(pl.p, pl.tentative)}<span class="small muted">Self-rating: ${r === undefined ? `<a href="#rate/${o.d.n}">not rated</a>` : RATE_LBL[r]} · Study tier: ${PL[pl.p].tier}</span></div>
+  <p class="small muted">${esc(PL[pl.p].tip)}</p>
+  <div class="card"><div class="spread"><h2 style="margin:0">Progress</h2><button class="btn sm ${S.st[id] === 1 ? "on" : ""}" id="studied">${S.st[id] === 1 ? "Studied ✓" : "Mark studied"}</button></div>
+    <div class="state" style="margin-top:10px">${objStates(id).map(s => `<span class="${s.on ? "on" : ""}" ${s.later ? 'title="Arrives with check quizzes"' : ""}>${s.k}${s.later ? " (soon)" : ""}</span>`).join("")}</div></div>
+  <div class="card"><h2 style="margin-top:0">Topics</h2><p class="small muted">Tick each one once you could explain it.</p>
+    <ul class="checklist">${o.topics.map((t, i) => `<li><label><input type="checkbox" data-top="${id}#${i}" ${S.top[id + "#" + i] === 1 ? "checked" : ""}><span>${esc(t)}</span></label></li>`).join("")}</ul></div>
+  <div class="card"><div class="spread"><h2 style="margin:0">In my words</h2><span class="saved" id="saved">${S.note[id] ? "Saved " + fmtDate(S.note[id].at) : ""}</span></div>
+    <ul class="prompts">${NOTE_PROMPTS.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+    <textarea id="note" placeholder="Write it the way you would say it.">${esc(note)}</textarea>
+    <p class="small muted">Counts as Explained at 40 characters. Saves as you type${SYNC ? " and syncs to your Sheet" : " on this device"}.</p></div>
+  ${dq.length ? `<div class="card"><h2 style="margin-top:0">Diagnostic questions</h2>${dq.map(q => { const a = S.ans[q.id]; return `<details style="margin:8px 0"><summary>${a ? (a.ok ? "Right" : "Missed") + " · " + CF_LBL[a.cf] : "Not answered"}: ${esc(q.q.length > 90 ? q.q.slice(0, 88) + "..." : q.q)}</summary>${a ? `<p class="stem" style="font-size:16px">${esc(q.q)}</p><p><b>Answer:</b> ${esc(q.c[0])}</p>${feedback(q, a)}` : `<p class="small"><a href="#diag/${o.d.n}">Answer it in the diagnostic</a> first.</p>`}</details>`; }).join("")}</div>` : ""}
+  <div class="card"><h2 style="margin-top:0">Sources</h2><p class="small"><a href="${OUTLINE.source}" target="_blank" rel="noopener">ISC2 CISSP exam outline</a>. Lessons, sources and check quizzes for each objective arrive in the next build, starting with your weakest areas.</p></div>`;
+  $("#studied", app).onclick = () => { addEv("st", id, { v: S.st[id] === 1 ? 0 : 1 }); renderObj(id); };
+  $$("[data-top]", app).forEach(cb => cb.onchange = () => addEv("top", cb.dataset.top, { v: cb.checked ? 1 : 0 }));
+  const ta = $("#note", app);
+  const save = () => { clearTimeout(noteTimer); const t = ta.value; if (t !== ((S.note[id] && S.note[id].t) || "")) { addEv("note", id, { t: t.slice(0, 5000) }); $("#saved", app).textContent = "Saved just now"; } };
+  ta.oninput = () => { clearTimeout(noteTimer); $("#saved", app).textContent = "Typing..."; noteTimer = setTimeout(save, 1200); };
+  ta.onblur = save;
+}
+
+/* ---------- Notebook ---------- */
+function renderNotes() {
+  const ids = OBJS.filter(o => S.note[o.id] && S.note[o.id].t.trim()).map(o => o.id);
+  app.innerHTML = `<h1>Notebook</h1><p class="muted small">Everything you have written in your own words, by objective. ${ids.length} of ${OBJS.length} objectives have notes.</p>
+  <div class="row" style="margin-bottom:8px"><input type="text" id="q" placeholder="Search your notes" style="flex:1;min-width:200px"><button class="btn sm" id="md" ${ids.length ? "" : "disabled"}>Export as Markdown</button></div>
+  <div id="list">${ids.length ? "" : `<div class="card"><p>No notes yet. Open an objective and write in "In my words".</p><a class="btn" href="#home">Study next</a></div>`}</div>`;
+  const draw = f => {
+    if (!ids.length) return;
+    f = (f || "").toLowerCase();
+    $("#list", app).innerHTML = DOMAINS.map(d => {
+      const mine = d.objectives.filter(o => ids.includes(o.id) && (!f || (o.id + " " + o.title + " " + S.note[o.id].t).toLowerCase().includes(f)));
+      return mine.length ? `<div class="card"><div class="dom">Domain ${d.n} · ${esc(d.name)}</div>${mine.map(o => `<h3><a href="#obj/${o.id}">${o.id} ${esc(o.title)}</a></h3><div class="note">${esc(S.note[o.id].t)}</div><p class="saved">${fmtDate(S.note[o.id].at)}</p>`).join("")}</div>` : "";
+    }).join("") || `<p class="muted">No notes match.</p>`;
+  };
+  draw("");
+  $("#q", app).oninput = e => draw(e.target.value);
+  $("#md", app).onclick = () => download("cissp-notes.md", "# CISSP notes\n\n" + ids.map(id => `## ${id} ${OBJ[id].title}\n\n${S.note[id].t.trim()}\n`).join("\n"), "text/markdown");
+}
+
+/* ---------- Settings ---------- */
+function renderSettings() {
+  app.innerHTML = `<h1>Settings</h1>
+  <div class="card"><h2 style="margin-top:0">Exam date</h2><p class="small muted">Drives the countdown and weekly pace on Today.</p>
+    <div class="row"><input type="date" id="exam" value="${esc(S.exam)}" style="max-width:220px"><button class="btn sm" id="saveExam">Save</button></div></div>
+  <div class="card"><h2 style="margin-top:0">Sync across devices</h2>
+    ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm" id="disc">Turn off on this device</button></div>`
+    : `<p class="small muted">Your progress and notes are saved in this browser only. To use the phone and the computer together, open your sync link once on each device, or paste it here. The sync link comes from your Sheet (see the README).</p>
+      <div class="row"><input type="password" id="link" placeholder="Paste your sync link" style="flex:1;min-width:220px" autocomplete="off"><button class="btn sm pri" id="conn">Connect</button></div>`}
+  </div>
+  <div class="card"><h2 style="margin-top:0">Backup</h2><p class="small muted">${EV.length} saved actions on this device. A backup file holds your ratings, answers and notes.</p>
+    <div class="row"><button class="btn sm" id="exp">Export backup</button><label class="btn sm">Import backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
+  <div class="card"><h2 style="margin-top:0">Start over on this device</h2><p class="small muted">Clears everything saved in this browser. Your Sheet keeps its copy; turning sync back on restores it.</p>
+    <button class="btn sm" id="wipe">Clear this device</button></div>
+  <p class="small muted">Outline version ${OUTLINE.version}, effective ${OUTLINE.effective}. ISC2 replaces it on ${OUTLINE.supersededBy}. ${QUESTIONS.length} questions loaded.</p>`;
+  $("#saveExam", app).onclick = () => { const v = $("#exam", app).value; if (v !== S.exam) addEv("cfg", "exam", { t: v }); toast(v ? "Exam date saved." : "Exam date cleared."); };
+  if (SYNC) {
+    $("#pullNow", app).onclick = async () => { await pull(); await flush(); renderSettings(); };
+    $("#disc", app).onclick = () => { SYNC = null; localStorage.removeItem(SYNC_KEY); setSync("local"); renderSettings(); };
+  } else {
+    $("#conn", app).onclick = async () => {
+      const cfg = parseSyncLink($("#link", app).value);
+      if (!cfg) { toast("That does not look like a sync link."); return; }
+      const ok = await connect(cfg); toast(ok ? "Sync is on." : "Saved, but the Sheet did not answer."); renderSettings();
+    };
+  }
+  $("#exp", app).onclick = () => download(`cissp-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: "cissp-prep", v: 1, events: EV }), "application/json");
+  $("#imp", app).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text()); const have = evIds(); let n = 0;
+      for (const ev of (j.events || [])) if (ev && ev.id && ev.k && !have.has(ev.id)) { EV.push(ev); n++; }
+      lsSet(EV_KEY, EV); derive(); scheduleFlush(); toast(`Imported ${n} actions.`); renderSettings();
+    } catch (err) { toast("That file is not a backup from this app."); }
+  };
+  const wipe = $("#wipe", app);
+  wipe.onclick = () => {
+    if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
+    [EV_KEY, ACK_KEY, SYNC_KEY].forEach(k => localStorage.removeItem(k));
+    EV = []; ACKED = new Set(); SYNC = null; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
+  };
+}
+
+/* ---------- Start ---------- */
+derive();
+setSync("local");
+route();
+if (SYNC) pull().then(changed => { flush(); if (changed && ["home", "map", "results", "baseline", "notes"].includes(view)) route(); });

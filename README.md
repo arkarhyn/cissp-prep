@@ -1,0 +1,28 @@
+# CISSP Prep
+
+A personal CISSP study site: baseline yourself, study the objectives where you are weakest, write each one in your own words, track progress, then drill with quizzes and mock exams. Built on the ISC2 CISSP exam outline effective 15 April 2024. All study content is original; see [docs/CONTENT.md](docs/CONTENT.md). Design: [docs/SPEC.md](docs/SPEC.md).
+
+Plain files, no build step: `index.html`, `styles.css`, `app.js`, `data/outline.js` (domains and objectives), `questions/*.js`. It also works when `index.html` is opened directly.
+
+## Sync between phone and computer (once, about 5 minutes)
+
+Without this, progress is saved in each browser separately. With it, ratings, answers, notes and progress live in a Google Sheet you own, and every device merges them.
+
+1. Go to <https://sheets.new> and name the sheet "CISSP Prep sync".
+2. **Extensions → Apps Script**. Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs). Save.
+3. **Deploy → New deployment**, gear icon → **Web app**. Execute as **Me**, Who has access **Anyone**. **Deploy**, and approve the permissions prompt (Google warns because the script is yours and unverified: Advanced → Go to project).
+4. Back in the editor, choose **setup** in the function list at the top and click **Run**. The execution log prints your **sync link**.
+5. Open the sync link once on each device (email it to yourself, or paste it in the site's **Settings**). Keep it private: it holds the key.
+
+Lost a device? Run **rotateKey** in the editor and open the new link on the devices you keep. After editing `Code.gs`, use **Deploy → Manage deployments → Edit → Version: New version** so the URL stays the same.
+
+## Hosting
+
+GitHub Pages from the `main` branch root. Bump the `?v=` numbers on the script and stylesheet tags in `index.html` whenever those files change, so browsers load the new copy.
+
+## Checking content
+
+```
+node tools/check.mjs --full
+```
+must report 0 errors before a commit.

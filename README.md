@@ -12,7 +12,7 @@ Without this, progress is saved in each browser separately. With it, ratings, an
 2. **Extensions → Apps Script**. Replace everything in `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs). Save.
 3. **Deploy → New deployment**, gear icon → **Web app**. Execute as **Me**, Who has access **Anyone**. **Deploy**, and approve the permissions prompt (Google warns because the script is yours and unverified: Advanced → Go to project).
 4. Back in the editor, choose **setup** in the function list at the top and click **Run**. The execution log prints your **sync link**.
-5. Open the sync link once on each device (email it to yourself, or paste it in the site's **Settings**). Keep it private: it holds the key.
+5. Open the sync link once on this computer. For a phone or another computer: on a connected device, **Settings → Connect another device** shows a QR code; scan it with the new device's camera. Keep link and code private: they hold the key.
 
 If you set up the Sheet before the Listen page existed, paste the new `Code.gs` and publish a new version, so chapter ticks sync too.
 

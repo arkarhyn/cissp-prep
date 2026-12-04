@@ -562,7 +562,7 @@ function renderSettings() {
   <div class="card"><h2 style="margin-top:0">Exam date</h2><p class="small muted">Drives the countdown and weekly pace on Today.</p>
     <div class="row"><input type="date" id="exam" value="${esc(S.exam)}" style="max-width:220px"><button class="btn sm" id="saveExam">Save</button></div></div>
   <div class="card"><h2 style="margin-top:0">Sync across devices</h2>
-    ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm" id="disc">Turn off on this device</button></div>`
+    ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm pri" id="pair">Connect another device</button><button class="btn sm" id="disc">Turn off on this device</button></div><div id="pairOut"></div>`
     : `<p class="small muted">Your progress and notes are saved in this browser only. To use the phone and the computer together, open your sync link once on each device, or paste it here. The sync link comes from your Sheet (see the README).</p>
       <div class="row"><input type="password" id="link" placeholder="Paste your sync link" style="flex:1;min-width:220px" autocomplete="off"><button class="btn sm pri" id="conn">Connect</button></div>`}
   </div>
@@ -574,6 +574,18 @@ function renderSettings() {
   $("#saveExam", app).onclick = () => { const v = $("#exam", app).value; if (v !== S.exam) addEv("cfg", "exam", { t: v }); toast(v ? "Exam date saved." : "Exam date cleared."); };
   if (SYNC) {
     $("#pullNow", app).onclick = async () => { await pull(); await flush(); renderSettings(); };
+    $("#pair", app).onclick = async () => {
+      const out = $("#pairOut", app);
+      // The QR library (lib/qrcode.js, MIT) is loaded only when needed.
+      if (typeof qrcode === "undefined") await new Promise(res => { const s = document.createElement("script"); s.src = "lib/qrcode.js?v=1"; s.onload = s.onerror = res; document.head.appendChild(s); });
+      if (typeof qrcode === "undefined") { out.innerHTML = `<p class="small">Could not load the QR code. Try again.</p>`; return; }
+      const link = location.href.split("#")[0] + "#sync=" + SYNC.url + "%7C" + SYNC.key;
+      const q = qrcode(0, "L"); q.addData(link); q.make();
+      out.innerHTML = `<div class="qr">${q.createSvgTag({ cellSize: 5, margin: 16, scalable: true })}</div>
+        <p class="small">On the other device, point the camera at this code and open the link. Sync turns on by itself.</p>
+        <p class="small muted">Keep it private: the code holds your sync key. If a device is lost, see the README (rotateKey).</p><button class="btn sm" id="pairHide">Hide</button>`;
+      $("#pairHide", app).onclick = () => { out.innerHTML = ""; };
+    };
     $("#disc", app).onclick = () => { SYNC = null; localStorage.removeItem(SYNC_KEY); setSync("local"); renderSettings(); };
   } else {
     $("#conn", app).onclick = async () => {

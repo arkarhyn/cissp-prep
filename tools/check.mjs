@@ -96,9 +96,29 @@ for (const d of O.domains) {
   }
 }
 
+// Audiobook map: every chapter's objectives exist, every objective is covered,
+// and every gap names a real topic of its objective (or "*" for all of it).
+if (fs.existsSync(path.join(root, "data/chapters.js"))) {
+  vm.runInContext(fs.readFileSync(path.join(root, "data/chapters.js"), "utf8") + "\n;globalThis.CHAPTERS=CHAPTERS;globalThis.GAPS=GAPS;", ctx, { filename: "data/chapters.js" });
+  const covered = new Set();
+  ctx.CHAPTERS.forEach((c, i) => {
+    if (c.n !== i + 1) err(`chapter ${c.n}`, `out of order (expected ${i + 1})`);
+    if (!/^\d:\d\d:\d\d$/.test(c.len || "")) err(`chapter ${c.n}`, "len must be h:mm:ss");
+    if (!c.title || !Array.isArray(c.objs) || !c.objs.length) err(`chapter ${c.n}`, "needs a title and objs");
+    for (const id of c.objs || []) { if (!objIds.has(id)) err(`chapter ${c.n}`, `unknown objective "${id}"`); covered.add(id); }
+  });
+  for (const id of objIds) if (!covered.has(id)) err("chapters", `objective ${id} is in no chapter`);
+  const topicsOf = Object.fromEntries(O.domains.flatMap(d => d.objectives.map(o => [o.id, o.topics])));
+  for (const [id, list] of Object.entries(ctx.GAPS)) {
+    if (!objIds.has(id)) { err("GAPS", `unknown objective "${id}"`); continue; }
+    for (const t of list) if (t !== "*" && !topicsOf[id].includes(t)) err(`GAPS ${id}`, `"${t}" is not one of its topics`);
+  }
+} else if (full) err("data/chapters.js", "missing");
+
 if (full) {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const f of files) if (!html.includes(`src="questions/${f}`)) err("index.html", `questions/${f} has no script tag`);
+  if (!html.includes('src="data/chapters.js')) err("index.html", "data/chapters.js has no script tag");
 }
 
 const n = ctx.QUESTIONS.filter(q => !onlyDomain || String(q.obj).split(".")[0] === onlyDomain).length;

@@ -134,3 +134,8 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 .note{white-space:pre-wrap}
 .big{font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
 .hide{display:none!important}
+/* Listen */
+.chap{padding:12px 0;border-top:1px solid var(--line)}
+.chap:first-of-type{border-top:0}
+.chips{margin:8px 0}
+.gapnote{font-size:14px;margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--soft);border-left:4px solid var(--accent)}

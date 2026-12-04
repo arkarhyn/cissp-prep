@@ -21,6 +21,16 @@ const cmpObj = (a, b) => { const [x1, y1] = a.split(".").map(Number), [x2, y2] =
 const DIAG = QUESTIONS.filter(q => q.set === "diag").sort((a, b) => cmpObj(a.obj, b.obj) || a.id.localeCompare(b.id));
 const diagFor = id => DIAG.filter(q => q.obj === id);
 const diagDomain = n => DIAG.filter(q => q.obj.split(".")[0] === String(n));
+// Practice items: everything except the held-out mock pool.
+const PRACTICE = QUESTIONS.filter(q => q.set !== "mock").sort((a, b) => cmpObj(a.obj, b.obj) || a.id.localeCompare(b.id));
+
+// The audiobook (data/chapters.js). Optional: the app runs without it.
+const HAS_BOOK = typeof CHAPTERS !== "undefined";
+const BOOK_CH = HAS_BOOK ? CHAPTERS : [];
+const chaptersFor = id => BOOK_CH.filter(c => c.objs.includes(id));
+const gapsFor = id => (HAS_BOOK && GAPS[id]) || [];
+const secs = s => String(s).split(":").reduce((a, x) => a * 60 + Number(x), 0);
+const fmtLen = s => { const m = Math.round((typeof s === "number" ? s : secs(s)) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`; };
 
 /* ---------- Storage ---------- */
 const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
@@ -36,7 +46,7 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, exam: "" };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "" };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
@@ -45,6 +55,7 @@ function derive() {
       case "note": S.note[e.i] = { t: e.t || "", at: e.at }; break;
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
+      case "ch": S.ch[e.i] = e.v; break;
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; break;
     }
   }
@@ -92,6 +103,13 @@ function queue() {
   return OBJS.filter(o => S.st[o.id] !== 1)
     .map(o => { const pl = place(o.id); return { o, pl, score: objWeight(o) * PL[pl.p].w }; })
     .sort((a, b) => b.score - a.score || cmpObj(a.o.id, b.o.id));
+}
+// A chapter's priority: the exam weight it covers, scaled by how weak you are there.
+const chapterScore = c => c.objs.reduce((s, id) => s + objWeight(OBJ[id]) * PL[place(id).p].w, 0);
+function listenOrder() {
+  return BOOK_CH.filter(c => S.ch[c.n] !== 1)
+    .map(c => ({ c, score: chapterScore(c) }))
+    .sort((a, b) => b.score - a.score || a.c.n - b.c.n).map(x => x.c);
 }
 function baselineStatus() {
   const rated = OBJS.filter(o => S.rate[o.id] !== undefined).length;
@@ -212,7 +230,7 @@ function route() {
   if (h.startsWith("sync=")) { handleSyncHash(h); return; }
   const [v, a] = h.split("/");
   view = v || "home";
-  const nav = { rate: "baseline", diag: "baseline", results: "baseline", obj: "map" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -222,6 +240,7 @@ function route() {
     case "results": return renderResults();
     case "map": return renderMap();
     case "obj": return OBJ[a] ? renderObj(a) : renderMap();
+    case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
     default: view = "home"; return renderHome();
@@ -259,6 +278,7 @@ function renderHome() {
     <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
       `<div class="big">${days > 0 ? days : 0}</div><div class="muted">days to ${esc(S.exam)}</div><p class="small">${paceLine(days, OBJS.length - done)}</p>`}</div>
     <div class="card"><div class="dom">Objectives studied</div><div class="big">${done}<span class="muted" style="font-size:18px"> / ${OBJS.length}</span></div><div class="bar" style="margin-top:10px"><i style="width:${pct(done / OBJS.length)}"></i></div><p class="small"><a href="#map">Open the tracker</a></p></div>
+    ${HAS_BOOK ? (c => c ? `<div class="card"><div class="dom">Listen next</div><p style="margin:6px 0 2px"><b>Ch ${c.n}</b> ${esc(c.title)}</p><p class="small muted">${fmtLen(c.len)} · objectives ${c.objs.slice().sort(cmpObj).join(", ")}</p><a class="btn sm" href="#listen">All chapters</a></div>` : "")(listenOrder()[0]) : ""}
   </div>`;
   html += `<div class="card"><div class="spread"><h2 style="margin:0">Study next</h2><a class="small" href="#map">All objectives</a></div>
     <p class="small muted">Ordered by exam weight and weakness. Blind spots come first.</p>
@@ -320,22 +340,32 @@ function renderRate(n) {
 
 /* ---------- Diagnostic runner ---------- */
 let RUN = null;
-function renderDiag(n) {
-  const d = DOM[n] || DOMAINS[0];
-  const all = diagDomain(d.n);
-  if (!all.length) { app.innerHTML = `<h1>Domain ${d.n} diagnostic</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="#baseline">Back</a></div>`; return; }
-  const retake = location.hash.endsWith("/retake");
-  if (!RUN || RUN.dom !== d.n || RUN.retake !== retake) {
-    const list = retake ? all : all.filter(q => !S.ans[q.id]);
-    RUN = { dom: d.n, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick" };
+// A quiz set is a domain's diagnostic ("3") or a book chapter's objectives ("ch7", always all items).
+function quizSet(n) {
+  n = String(n);
+  if (n.startsWith("ch") && HAS_BOOK) {
+    const c = CHAPTERS.find(c => "ch" + c.n === n);
+    if (c) return { key: n, label: `Chapter ${c.n}`, back: "#listen", backLbl: "Listen", ch: c, all: PRACTICE.filter(q => c.objs.includes(q.obj)) };
   }
-  if (!RUN.list.length || RUN.i >= RUN.list.length) return renderDiagDone(d, all);
+  const d = DOM[n] || DOMAINS[0];
+  return { key: String(d.n), label: `Domain ${d.n}`, back: "#baseline", backLbl: "Baseline", d, all: diagDomain(d.n) };
+}
+function renderDiag(n) {
+  const set = quizSet(n), all = set.all;
+  if (!all.length) { app.innerHTML = `<h1>${set.label} questions</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="${set.back}">Back</a></div>`; return; }
+  const retake = !!set.ch || location.hash.endsWith("/retake");
+  if (!RUN || RUN.dom !== set.key || RUN.retake !== retake) {
+    const list = retake ? all : all.filter(q => !S.ans[q.id]);
+    RUN = { dom: set.key, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick" };
+  }
+  if (!RUN.list.length || RUN.i >= RUN.list.length) return set.ch ? renderChapterDone(set) : renderDiagDone(set.d, all);
+  const d = { n: set.key };
   const q = RUN.list[RUN.i];
   if (!RUN.order) RUN.order = shuffle([0, 1, 2, 3]);
   const o = OBJ[q.obj];
   const fb = RUN.phase === "fb";
   const a = fb ? S.ans[q.id] : null;
-  app.innerHTML = `<div class="qhead"><a href="#baseline">Baseline</a><span>Domain ${d.n} · ${RUN.i + 1} of ${RUN.list.length}</span></div>
+  app.innerHTML = `<div class="qhead"><a href="${set.back}">${set.backLbl}</a><span>${set.label} · ${RUN.i + 1} of ${RUN.list.length}</span></div>
   <div class="bar" style="margin-bottom:12px"><i style="width:${pct(RUN.i / RUN.list.length)}"></i></div>
   <div class="card">
     <div class="dom">${o.id} ${esc(o.title)}</div>
@@ -350,7 +380,7 @@ function renderDiag(n) {
         <button class="btn" data-cf="2">Sure</button><button class="btn" data-cf="1">Think so</button><button class="btn" data-cf="0">Guess</button></div></div>
       <p class="small" style="margin-top:12px"><a href="#" id="dk">I don't know this one</a></p>` : feedback(q, a)}
   </div>
-  ${fb ? `<div class="row"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish domain"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
+  ${fb ? `<div class="row"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
   if (!fb) {
     $$(".opt", app).forEach(b => b.onclick = () => { RUN.pick = Number(b.dataset.ix); $$(".opt", app).forEach(x => x.classList.toggle("sel", x === b)); $(".conf", app).classList.remove("hide"); });
     $$("[data-cf]", app).forEach(b => b.onclick = () => answer(q, RUN.pick, Number(b.dataset.cf)));
@@ -386,6 +416,58 @@ function renderDiagDone(d, all) {
   ${blind.length ? `<p>Blind spots (sure, but wrong): ${blind.map(q => `<a href="#obj/${q.obj}">${q.obj}</a>`).join(", ")}</p>` : `<p class="muted">No blind spots in this domain.</p>`}
   <ul class="olist">${d.objectives.map(o => objRow(o)).join("")}</ul></div>
   <div class="row">${next ? `<a class="btn pri" href="#diag/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#results">See results</a>`}<a class="btn" href="#results">Results so far</a><a class="btn" href="#diag/${d.n}/retake">Retake this domain</a></div>`;
+}
+
+function renderChapterDone(set) {
+  const c = set.ch, all = set.all;
+  const right = all.filter(q => S.ans[q.id] && S.ans[q.id].ok).length;
+  const blind = [...new Set(all.filter(q => S.ans[q.id] && !S.ans[q.id].ok && S.ans[q.id].cf === 2).map(q => q.obj))].sort(cmpObj);
+  RUN = null;
+  app.innerHTML = `<h1>Chapter ${c.n} check</h1>
+  <div class="card"><div class="dom">${esc(c.title)}</div><div class="big">${right}<span class="muted" style="font-size:18px"> / ${all.length} right</span></div>
+  ${blind.length ? `<p>Blind spots (sure, but wrong): ${blind.map(id => `<a href="#obj/${id}">${id}</a>`).join(", ")}</p>` : `<p class="muted">No blind spots in this chapter.</p>`}
+  <p class="small muted">These answers replace your earlier ones, so each objective's placement now reflects this check.</p>
+  <ul class="olist">${c.objs.slice().sort(cmpObj).map(id => objRow(OBJ[id])).join("")}</ul></div>
+  <div class="row">${S.ch[c.n] === 1 ? "" : `<button class="btn pri" id="heard">Mark chapter listened</button>`}<a class="btn" href="#listen">Back to Listen</a><button class="btn" id="again">Quiz again</button></div>`;
+  const heard = $("#heard", app); if (heard) heard.onclick = () => { addEv("ch", String(c.n), { v: 1 }); location.hash = "#listen"; };
+  $("#again", app).onclick = () => { renderDiag("ch" + c.n); window.scrollTo(0, 0); };
+}
+
+/* ---------- Listen (audiobook) ---------- */
+function chapterRow(c) {
+  const on = S.ch[c.n] === 1;
+  const nq = PRACTICE.filter(q => c.objs.includes(q.obj)).length;
+  return `<div class="chap"><div><span class="pill">Ch ${c.n}</span> <b>${esc(c.title)}</b> <span class="small muted">${fmtLen(c.len)}</span></div>
+    <div class="cells chips">${c.objs.slice().sort(cmpObj).map(id => { const pl = place(id), g = gapsFor(id).length; return `<a class="cell ${pl.p}" href="#obj/${id}" title="${esc(id + " " + OBJ[id].title + ": " + PL[pl.p].label + (g ? ". Has 2024 topics the book may not cover" : ""))}">${id}${g ? "+" : ""}</a>`; }).join("")}</div>
+    <div class="row"><button class="btn sm ${on ? "on" : ""}" data-ch="${c.n}">${on ? "Listened ✓" : "Mark listened"}</button>${nq ? `<a class="btn sm" href="#diag/ch${c.n}">Quiz me (${nq})</a>` : ""}</div></div>`;
+}
+function renderListen() {
+  if (!HAS_BOOK) { app.innerHTML = `<h1>Listen</h1><div class="card"><p>The audiobook chapter map is not loaded.</p></div>`; return; }
+  const todo = listenOrder(), done = BOOK_CH.filter(c => S.ch[c.n] === 1);
+  const total = BOOK_CH.reduce((s, c) => s + secs(c.len), 0), left = todo.reduce((s, c) => s + secs(c.len), 0);
+  app.innerHTML = `<h1>Listen</h1>
+  <p class="muted small">${esc(BOOK.title)} (${esc(BOOK.by)}), the audiobook. It was written for the ${BOOK.outline} outline, so it covers nearly all of the 2024 one. Objectives marked + have topics the 2024 outline added, which the book may cover briefly or not at all; their objective pages list them.</p>
+  <div class="grid2">
+    <div class="card"><div class="dom">Chapters listened</div><div class="big">${done.length}<span class="muted" style="font-size:18px"> / ${BOOK_CH.length}</span></div>
+      <div class="bar" style="margin-top:10px"><i style="width:${pct(done.length / BOOK_CH.length)}"></i></div><p class="small muted">${fmtLen(left)} left of ${fmtLen(total)}.</p></div>
+    <div class="card"><div class="dom">How to use it</div><ol class="small" style="margin:6px 0 0;padding-left:18px">
+      <li>Play the chapter at the top of the list: it covers the most exam weight where you are weakest.</li>
+      <li>Afterwards tap <b>Quiz me</b>. The answers update your placement, so the order changes as you go.</li>
+      <li>Tap <b>Mark listened</b>, then write the main points in your own words on the objective pages.</li></ol></div>
+  </div>
+  <div class="card"><h2 style="margin-top:0">Listen next</h2><p class="small muted">Squares are the chapter's objectives, coloured by your placement.</p>
+    ${todo.length ? todo.map(chapterRow).join("") : `<p>Every chapter is marked listened.</p>`}</div>
+  ${done.length ? `<div class="card"><h2 style="margin-top:0">Listened</h2>${done.map(chapterRow).join("")}</div>` : ""}
+  <div class="legend">${Object.keys(PL).map(p => `<span><i style="background:var(--${p})"></i>${PL[p].label}</span>`).join("")}</div>
+  <p class="small muted">The book's Introduction (${fmtLen(BOOK.intro)}) covers the exam itself and the book's assessment test. Optional.</p>`;
+  $$("[data-ch]", app).forEach(b => b.onclick = () => { addEv("ch", b.dataset.ch, { v: S.ch[b.dataset.ch] === 1 ? 0 : 1 }); renderListen(); });
+}
+function listenCard(id) {
+  const cs = chaptersFor(id), g = gapsFor(id);
+  if (!cs.length) return "";
+  return `<div class="card"><h2 style="margin-top:0">Listen</h2>
+    ${cs.map(c => `<div class="spread" style="padding:6px 0;border-top:1px solid var(--line)"><span><b>Ch ${c.n}</b> ${esc(c.title)} <span class="small muted">${fmtLen(c.len)}${S.ch[c.n] === 1 ? " · listened ✓" : ""}</span></span><a class="btn sm" href="#diag/ch${c.n}">Quiz me</a></div>`).join("")}
+    ${g.length ? `<div class="gapnote">${g[0] === "*" ? "This objective is new in the 2024 outline, so the 9th edition has no section for it. The chapter above is the closest material; the app's lesson will cover the rest." : `Added in the 2024 outline, so the book may cover these briefly or not at all (marked 2024 under Topics): ${g.map(esc).join("; ")}.`}</div>` : ""}</div>`;
 }
 
 /* ---------- Results ---------- */
@@ -438,8 +520,9 @@ function renderObj(id) {
   <p class="small muted">${esc(PL[pl.p].tip)}</p>
   <div class="card"><div class="spread"><h2 style="margin:0">Progress</h2><button class="btn sm ${S.st[id] === 1 ? "on" : ""}" id="studied">${S.st[id] === 1 ? "Studied ✓" : "Mark studied"}</button></div>
     <div class="state" style="margin-top:10px">${objStates(id).map(s => `<span class="${s.on ? "on" : ""}" ${s.later ? 'title="Arrives with check quizzes"' : ""}>${s.k}${s.later ? " (soon)" : ""}</span>`).join("")}</div></div>
+  ${listenCard(id)}
   <div class="card"><h2 style="margin-top:0">Topics</h2><p class="small muted">Tick each one once you could explain it.</p>
-    <ul class="checklist">${o.topics.map((t, i) => `<li><label><input type="checkbox" data-top="${id}#${i}" ${S.top[id + "#" + i] === 1 ? "checked" : ""}><span>${esc(t)}</span></label></li>`).join("")}</ul></div>
+    <ul class="checklist">${o.topics.map((t, i) => `<li><label><input type="checkbox" data-top="${id}#${i}" ${S.top[id + "#" + i] === 1 ? "checked" : ""}><span>${esc(t)}${gapsFor(id).includes(t) || gapsFor(id)[0] === "*" ? ` <span class="pill" title="Added in the 2024 outline; the 9th edition may not cover it">2024</span>` : ""}</span></label></li>`).join("")}</ul></div>
   <div class="card"><div class="spread"><h2 style="margin:0">In my words</h2><span class="saved" id="saved">${S.note[id] ? "Saved " + fmtDate(S.note[id].at) : ""}</span></div>
     <ul class="prompts">${NOTE_PROMPTS.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
     <textarea id="note" placeholder="Write it the way you would say it.">${esc(note)}</textarea>

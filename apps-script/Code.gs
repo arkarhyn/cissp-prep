@@ -31,7 +31,8 @@ const ITEM_RE = {
   st: OBJ_RE,
   ans: /^(diag|chk|mock)-[1-8]\.\d{1,2}-[a-z0-9]{1,4}$/,
   top: /^[1-8]\.\d{1,2}#\d{1,2}$/,
-  cfg: /^exam$/
+  cfg: /^exam$/,
+  ch: /^\d{1,2}$/
 };
 const MAX_BODY = 400000;
 const MAX_EVENTS = 200;

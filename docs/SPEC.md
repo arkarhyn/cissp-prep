@@ -39,7 +39,10 @@ Spaced-repetition flashcards for memorise items; a mistake log where each miss i
 Quiz by objective, domain, mixed, weak spots, missed before. Item kinds: single best answer, ordering, matching. Mocks: Full (125 items, 3 h), Half (60, 90 min), Domain sprint, sampled by domain weight from the held-out pool.
 Readiness rule: two full mocks on unseen items at 75%+, every domain 70%+ over the last 30 days, 90% of objectives Retained.
 
-### 7. Sync (built)
+### 7. Listen: the audiobook (built)
+The learner has the Sybex Official Study Guide, 9th edition, on Audible (written for the 2021 outline). `data/chapters.js` maps its 21 chapters to the 2024 objectives, with running times, and lists the topics the 2024 outline added (GAPS). The Listen page orders unheard chapters by the exam weight they cover times weakness, with a Listened tick and a "Quiz me" check on the chapter's objectives that updates placement. Objective pages show their chapters and flag 2024 topics the book may not cover. Listening does not count toward objective progress; only active study does.
+
+### 8. Sync (built)
 Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device.
 
 ## Build phases
@@ -50,6 +53,7 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Next |
 | P3 | Flashcards, mistake log | |
 | P4 | Mock pool and engine, readiness gauge | |
-| P5 | Outside practice scores, note review, audiobook chapter ticks | |
+| P1b | Audiobook chapter map, Listen page, chapter checks | Built |
+| P5 | Outside practice scores, note review | |
 
 Content batches follow the learner's baseline: weakest and heaviest domains first.

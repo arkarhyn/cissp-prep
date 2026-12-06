@@ -46,7 +46,7 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "" };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "" };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
@@ -56,7 +56,7 @@ function derive() {
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
       case "ch": S.ch[e.i] = e.v; break;
-      case "cfg": if (e.i === "exam") S.exam = e.t || ""; break;
+      case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
     }
   }
 }
@@ -562,7 +562,7 @@ function renderSettings() {
   <div class="card"><h2 style="margin-top:0">Exam date</h2><p class="small muted">Drives the countdown and weekly pace on Today.</p>
     <div class="row"><input type="date" id="exam" value="${esc(S.exam)}" style="max-width:220px"><button class="btn sm" id="saveExam">Save</button></div></div>
   <div class="card"><h2 style="margin-top:0">Sync across devices</h2>
-    ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm pri" id="pair">Connect another device</button><button class="btn sm" id="disc">Turn off on this device</button></div><div id="pairOut"></div>`
+    ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm pri" id="pair">Connect another device</button><button class="btn sm" id="disc">Turn off on this device</button></div>${/^https:\/\/docs\.google\.com\/spreadsheets\//.test(S.sheet || "") ? `<p class="small" style="margin-top:.75rem"><a href="${esc(S.sheet)}" target="_blank" rel="noopener">Open my sync Sheet</a></p>` : ""}<div id="pairOut"></div>`
     : `<p class="small muted">Your progress and notes are saved in this browser only. To use the phone and the computer together, open your sync link once on each device, or paste it here. The sync link comes from your Sheet (see the README).</p>
       <div class="row"><input type="password" id="link" placeholder="Paste your sync link" style="flex:1;min-width:220px" autocomplete="off"><button class="btn sm pri" id="conn">Connect</button></div>`}
   </div>

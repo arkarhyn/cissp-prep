@@ -616,3 +616,27 @@ derive();
 setSync("local");
 route();
 if (SYNC) pull().then(changed => { flush(); if (changed && ["home", "map", "results", "baseline", "notes"].includes(view)) route(); });
+
+/* ---------- Offline copy (sw.js) ---------- */
+// Lets the site open with no connection, e.g. on a plane. Progress made offline waits in this
+// browser and goes to the Sheet once the connection is back. Opening the site with ?offline in
+// the address saves a fresh copy now and shows a note that stays until clicked.
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (/[?&]offline\b/.test(location.search)) {
+    let shown = null;
+    const note = (msg, ok) => {
+      if (shown) shown.remove();
+      const n = shown = document.createElement("div");
+      n.textContent = msg + " (click to close)";
+      n.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99;padding:12px 18px;border-radius:10px;font:600 15px system-ui,sans-serif;color:#fff;cursor:pointer;max-width:90vw;background:" + (ok ? "#1d7a46" : "#a3271c");
+      n.onclick = () => n.remove(); document.body.appendChild(n);
+    };
+    note("Saving the offline copy...", true);
+    navigator.serviceWorker.ready.then(reg => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = e => { note(e.data.ok ? "Offline copy saved (" + e.data.n + " files). Ready to study without wifi." : "Offline copy failed: " + e.data.err + ". Reload to try again.", e.data.ok); };
+      reg.active.postMessage("save", [ch.port2]);
+    });
+  }
+}

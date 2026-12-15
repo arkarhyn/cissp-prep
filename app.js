@@ -160,10 +160,17 @@ async function pull() {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "rejected");
     const have = evIds(); let added = 0;
+    const mine = new Map(EV.map(e => [e.id, e]));
     for (const row of j.rows || []) {
       const [at, k, i, v, ok, cf, t, id] = row;
       ACKED.add(id);
-      if (have.has(id)) continue;
+      if (have.has(id)) {
+        // Before the Item column was text, Sheets stored "1.10" as 1.1. Take the repaired
+        // value from the Sheet, but only ever "1.1" -> "1.10", never the reverse.
+        const e = mine.get(id);
+        if (e && e.i !== i && /^[1-8]\.\d0$/.test(i) && e.i === String(Number(i))) { e.i = i; added++; }
+        continue;
+      }
       const e = { id, at: Number(at), k, i };
       if (v !== "" && v != null) e.v = Number(v);
       if (ok !== "" && ok != null) e.ok = Number(ok);

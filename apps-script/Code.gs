@@ -125,7 +125,11 @@ function doPost(e) {
       seen[id] = true;
     });
     if (rows.length) {
-      sh.getRange(last + 1, 7, rows.length, 1).setNumberFormat("@"); // Text column stays text
+      const need = last + rows.length - sh.getMaxRows();
+      if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need + 500); // never write past the grid
+      // Item and Text stay text: otherwise Sheets reads objective "1.10" as the number 1.1.
+      sh.getRange(last + 1, 3, rows.length, 1).setNumberFormat("@");
+      sh.getRange(last + 1, 7, rows.length, 1).setNumberFormat("@");
       sh.getRange(last + 1, 1, rows.length, HEAD.length).setValues(rows);
     }
     return json_({ ok: true, added: rows.length, skipped: skipped, done: done });

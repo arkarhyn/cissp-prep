@@ -47,3 +47,26 @@ QUESTIONS.push(
 ### Style
 
 Plain US English. No em or en dashes, and no hyphen between spaces as a clause separator: use commas, colons, full stops or parentheses. Keep it neutral and generic: no real company names, no military or operational detail.
+
+## Refresher and Deep tier
+
+`content/ref-*.js` fills `REFRESH`, `content/deep-*.js` fills `DEEP` (both declared in `data/sources.js`). Same originality, accuracy and style rules as questions. Stick to the 2024 outline's topics for the objective (`data/outline.js`) and to concepts ISC2 and NIST agree on. No invented figures, dates or section numbers; if unsure, leave it out.
+
+```js
+REFRESH["3.4"] = {
+  key:   ["5 to 8 key points, each one to two sentences (max 45 words)"],
+  lens:  "How ISC2 frames this objective: the manager's view, 1 to 2 sentences.",
+  traps: ["2 to 3 wrong instincts a practitioner has here, each with why it loses"],
+  memo:  ["3 to 6 must-memorise items: lists, orders, definitions, one line each"],
+  src:   ["sp800-53"]            // 1 to 3 keys from SOURCES in data/sources.js, only if truly relevant
+};
+DEEP["3.4"] = [                  // the Deep tier: a slide deck of 6 to 9 slides
+  { h: "Slide title", pts: ["3 to 5 points, each max 45 words"], ex: "optional: one worked example or analogy, max 70 words" }
+];
+```
+
+Deep slides go further than the refresher: define each term, show how the pieces relate, give a worked example, then end with a slide of exam angles (what ISC2 asks, how the wrong answers tempt). Together the slides cover every topic of the objective.
+
+### Check items (`questions/chk-*.js`)
+
+Five per objective: `chk-<obj>-01` to `-05`, `set: "check"`. Two lv 1 and three lv 2 (scenario). Each tests a different topic of the objective. The same field rules and limits as diagnostics apply.

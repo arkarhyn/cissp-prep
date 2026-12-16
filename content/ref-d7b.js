@@ -79,8 +79,8 @@ REFRESH["7.11"] = {
 REFRESH["7.12"] = {
   key: [
     "Testing shows whether the plan works and where it fails, while the cost of failure is still small.",
-    "A read-through (tabletop) has participants discuss a scenario and review the plan. It is low cost and has no effect on operations.",
-    "A walkthrough has team members step through their own procedures in detail, checking that the steps are current and complete.",
+    "A read-through (checklist review) has participants read the plan and check it against current needs. It is low cost and has no effect on operations.",
+    "A walkthrough (often called a tabletop) has team members discuss a scenario and step through their own procedures in detail, checking that the steps are current and complete.",
     "A simulation plays out a realistic scenario in which teams carry out their recovery tasks, without switching production over.",
     "A parallel test brings up the alternate site and processes data there while the primary site continues to run production.",
     "A full interruption test shuts down the primary and runs on the alternate. It is the most realistic and the riskiest, so it needs strong preparation and management approval.",

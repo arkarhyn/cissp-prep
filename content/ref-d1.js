@@ -210,7 +210,7 @@ REFRESH["1.9"] = {
     "Residual risk is what remains after controls. Senior management or the risk owner decides whether it is acceptable. Technical staff recommend; they do not accept risk for the business.",
     "Control types: preventive, detective, corrective, deterrent, recovery, directive, compensating. Categories: administrative, technical, physical. A compensating control substitutes when the primary control cannot be used.",
     "A control is worth buying when the ALE reduction exceeds its annual cost. Assess controls for design and operating effectiveness, then monitor continuously and report to decision makers.",
-    "Frameworks give a repeatable process: NIST RMF (prepare, categorize, select, implement, assess, authorize, monitor), ISO risk standards, COBIT, SABSA, PCI. Maturity models rate how consistent and measured the process is."
+    "Frameworks give a repeatable process: NIST RMF (prepare, categorize, select, implement, assess, authorize, monitor), ISO risk standards, COBIT, SABSA. Maturity models rate how consistent and measured the process is."
   ],
   lens: "ISC2 treats risk as a business decision. Understand the asset and its value, analyze, choose a response, and have the right owner accept what remains. Reaching for a technical fix before that is the classic wrong answer.",
   traps: [

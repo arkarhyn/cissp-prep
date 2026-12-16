@@ -2,7 +2,7 @@
 REFRESH["4.1"] = {
   key: [
     "The OSI model has seven layers: physical, data link, network, transport, session, presentation, application. TCP/IP condenses them into fewer. Routing and IP addressing sit at the network layer, and switching on MAC addresses at the data link layer.",
-    "IPv4 and IPv6 both support unicast (one to one), multicast (one to a group) and broadcast in IPv4, with IPv6 replacing broadcast with multicast and adding anycast. Know the traffic type before judging exposure.",
+    "IPv4 supports unicast (one to one), multicast (one to a group) and broadcast (one to all). IPv6 has no broadcast: it uses multicast in its place and adds anycast (to the nearest of several). Know the traffic type before judging exposure.",
     "Secure protocols protect traffic: IPSec secures at the network layer, TLS protects application sessions, and SSH gives encrypted remote administration in place of cleartext tools.",
     "Converged protocols such as iSCSI (storage) and VoIP (voice) carry specialized traffic over IP networks. They inherit IP risks, so segment and protect them.",
     "North-south traffic crosses the network boundary; east-west traffic moves between internal systems. Attackers move east-west after a breach, so internal segmentation matters.",

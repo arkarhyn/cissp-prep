@@ -78,7 +78,7 @@ QUESTIONS.push(
   c: ["Availability", "Confidentiality", "Integrity", "Nonrepudiation"],
   why: "Authorized staff cannot get to the information when needed. Nothing was disclosed, and the content was not altered, so the direct loss is availability.",
   no: ["No data left the environment, so disclosure did not occur.",
-       "The records themselves were not modified, only locked, so the content remains unchanged.",
+       "The content was not corrupted or altered in meaning, only made inaccessible, so the loss is access rather than accuracy.",
        "No one is denying an action here, so nonrepudiation is not the affected property."] },
 { id: "chk-1.2-04", obj: "1.2", set: "check", lv: 2, trap: true,
   q: "A new engineer proposes applying the strongest available encryption and the tightest access controls to every system, including the public marketing website. What is the BEST response?",

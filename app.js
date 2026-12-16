@@ -606,7 +606,7 @@ function planSession(force) {
   if (!force && p && p.day === dayKey() && OBJ[p.obj]) return p;
   const due = OBJS.filter(o => checkState(o.id).due && checkFor(o.id).length).sort((a, b) => checkState(a.id).firstPass - checkState(b.id).firstPass)[0];
   const q = queue();
-  const next = (q.find(x => checkFor(x.o.id).length) || q[0] || {}).o;
+  const known = q.filter(x => checkFor(x.o.id).length), next = (known.find(x => x.pl.p === "blind" || x.pl.p === "weak") || known[0] || q[0] || {}).o;
   p = { day: dayKey(), re: due ? due.id : "", obj: next ? next.id : (due ? due.id : OBJS[0].id) };
   lsSet(SESS_KEY, p); return p;
 }

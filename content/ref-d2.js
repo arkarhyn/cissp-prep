@@ -104,7 +104,7 @@ REFRESH["2.4"] = {
 
 REFRESH["2.5"] = {
   key: [
-    "End of life generally means the vendor stops selling or developing a product. End of support means the vendor no longer provides security patches or help. Support usually ends at or after end of life, so track both dates.",
+    "End of life generally means the vendor stops selling or developing a product. End of support means the vendor no longer provides security patches or help. Vendors use these terms differently, so track the dates the vendor publishes for each.",
     "Running unsupported systems is a risk because newly found vulnerabilities will not be patched, and attackers know it.",
     "When replacement is not immediately possible, management decides: accept the risk formally, apply compensating controls such as isolation and tighter monitoring, and set a migration plan with a date.",
     "The inventory should record support dates so replacement can be planned and budgeted before they arrive.",
@@ -118,7 +118,7 @@ REFRESH["2.5"] = {
     "Letting automated deletion run despite pending litigation: a legal hold overrides the schedule."
   ],
   memo: [
-    "EOL: vendor stops selling. EOS: vendor stops patches and support.",
+    "EOL: vendor stops selling (terms vary by vendor). EOS: vendor stops patches and support.",
     "Unsupported means unpatched: compensate, accept formally, plan migration.",
     "Retention schedule: record type, period, basis, disposal.",
     "Legal hold suspends disposal.",

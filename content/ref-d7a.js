@@ -202,7 +202,7 @@ REFRESH["7.8"] = {
   ],
   memo: [
     "Patch lifecycle: inventory, identify, assess, test, deploy, verify, document.",
-    "Priority = severity x exploitability x asset criticality x exposure.",
+    "Priority weighs severity, exploitability, asset criticality and exposure together.",
     "Authenticated scan = deeper view; unauthenticated = attacker view.",
     "No patch available: compensate, isolate, monitor.",
     "Exceptions need an owner's documented risk acceptance."

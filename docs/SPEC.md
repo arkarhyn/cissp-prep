@@ -24,13 +24,13 @@ A personal CISSP study site for one learner who already works in cyber security:
 
 ### 2. Study an objective
 - Built: topics checklist, "In my words" notes with prompts, Studied toggle, diagnostic review.
-- Next: Refresher tier (one screen: key points, ISC2 lens, traps, must-memorise) and Deep tier (slides), 5-item check, test-out for Strong objectives, free source links.
+- Built (P2): Refresher tier (one screen: key points, ISC2 lens, traps, must-memorise) for all 62 objectives; Deep tier (slides) for the weakest objectives first; a 5-item check per objective (pass at 4 of 5); test-out for objectives placed Strong (a pass counts as Studied and Checked); free source links.
 
 ### 3. Progress tracker (built, partly)
-States: Studied, Explained (note of 40+ characters), Checked (80%+ on the check, next build), Retained (passed a recheck 7+ days later, next build). Domain bars, exam countdown and weekly pace.
+States: Studied, Explained (note of 40+ characters), Checked (80%+ on the check), Retained (passed a recheck 7+ days after the first pass). Domain bars, exam countdown and weekly pace.
 
 ### 4. Today
-Built: study-next queue. Next: a one-tap 15 to 20 minute session (due reviews, next objective, a few questions).
+Built: study-next queue and a one-tap 15 to 20 minute session (a due recheck, the next objective by weakness and exam weight, then its check). The plan is kept for the day on the device.
 
 ### 5. Review (planned)
 Spaced-repetition flashcards for memorise items; a mistake log where each miss is tagged (didn't know / misread / overthought / technical-vs-manager trap).
@@ -50,7 +50,7 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 |---|---|---|
 | P0 | Shell, outline data, sync, checker, PWA | Built |
 | P1 | Baseline: self-rate, 124 diagnostic items, placement, heat map, tracker, notes | Built |
-| P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Next |
+| P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Built (Deep tier: weakest objectives so far) |
 | P3 | Flashcards, mistake log | |
 | P4 | Mock pool and engine, readiness gauge | |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |

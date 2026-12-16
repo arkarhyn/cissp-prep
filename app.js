@@ -23,6 +23,10 @@ const diagFor = id => DIAG.filter(q => q.obj === id);
 const diagDomain = n => DIAG.filter(q => q.obj.split(".")[0] === String(n));
 // Practice items: everything except the held-out mock pool.
 const PRACTICE = QUESTIONS.filter(q => q.set !== "mock").sort((a, b) => cmpObj(a.obj, b.obj) || a.id.localeCompare(b.id));
+// The 5-item check for one objective (questions/chk-*.js).
+const CHECK = QUESTIONS.filter(q => q.set === "check").sort((a, b) => a.id.localeCompare(b.id));
+const checkFor = id => CHECK.filter(q => q.obj === id);
+const PASS_AT = 0.8, RECHECK_DAYS = 7, DAY = 864e5;
 
 // The audiobook (data/chapters.js). Optional: the app runs without it.
 const HAS_BOOK = typeof CHAPTERS !== "undefined";
@@ -46,12 +50,12 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "" };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {} };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
       case "rate": S.rate[e.i] = e.v; break;
-      case "ans": S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; break;
+      case "ans": S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; if (e.i.startsWith("chk-")) checkAnswer(e); break;
       case "note": S.note[e.i] = { t: e.t || "", at: e.at }; break;
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
@@ -59,6 +63,25 @@ function derive() {
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
     }
   }
+}
+// A check attempt is one run through an objective's items: it ends when all are answered, and a
+// repeated item starts a new one. Derived from the answers alone, so no new sync kind is needed.
+function checkAnswer(e) {
+  const obj = e.i.split("-")[1], need = checkFor(obj).length;
+  if (!need) return;
+  let a = S.open[obj];
+  if (!a || a.ids.has(e.i)) a = S.open[obj] = { ids: new Set(), right: 0 };
+  a.ids.add(e.i); if (e.ok) a.right++;
+  if (a.ids.size === need) {
+    (S.att[obj] = S.att[obj] || []).push({ at: e.at, right: a.right, n: need, pass: a.right / need >= PASS_AT });
+    delete S.open[obj];
+  }
+}
+function checkState(id) {
+  const list = S.att[id] || [], passes = list.filter(a => a.pass);
+  const first = passes[0], last = passes[passes.length - 1];
+  const retained = !!first && last.at - first.at >= RECHECK_DAYS * DAY;
+  return { list, last: list[list.length - 1], checked: !!first, retained, due: !!first && !retained && Date.now() - first.at >= RECHECK_DAYS * DAY, firstPass: first ? first.at : 0 };
 }
 function addEv(k, i, extra) {
   const e = Object.assign({ id: newId(), at: Date.now(), k, i }, extra || {});
@@ -95,8 +118,8 @@ function objStates(id) {
   return [
     { k: "Studied", on: S.st[id] === 1 },
     { k: "Explained", on: noteOk(id) },
-    { k: "Checked", on: false, later: true },
-    { k: "Retained", on: false, later: true }
+    { k: "Checked", on: checkState(id).checked },
+    { k: "Retained", on: checkState(id).retained }
   ];
 }
 function queue() {
@@ -237,7 +260,7 @@ function route() {
   if (h.startsWith("sync=")) { handleSyncHash(h); return; }
   const [v, a] = h.split("/");
   view = v || "home";
-  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -247,6 +270,8 @@ function route() {
     case "results": return renderResults();
     case "map": return renderMap();
     case "obj": return OBJ[a] ? renderObj(a) : renderMap();
+    case "check": return OBJ[a] ? renderDiag("k" + a) : renderMap();
+    case "session": return renderSession();
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -281,6 +306,7 @@ function renderHome() {
       <a class="btn pri" href="${!b.rateDone ? "#rate/" + firstUnrated() : "#diag/" + firstUndiagnosed()}">${!b.rateDone ? (b.rated ? "Continue rating" : "Start rating") : (b.answered ? "Continue diagnostic" : "Start diagnostic")}</a>
       ${b.answered ? ` <a class="btn" href="#results">See results so far</a>` : ""}</div>`;
   }
+  if (b.rateDone) html += sessionCard();
   html += `<div class="grid2">
     <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
       `<div class="big">${days > 0 ? days : 0}</div><div class="muted">days to ${esc(S.exam)}</div><p class="small">${paceLine(days, OBJS.length - done)}</p>`}</div>
@@ -352,7 +378,11 @@ function quizSet(n) {
   n = String(n);
   if (n.startsWith("ch") && HAS_BOOK) {
     const c = CHAPTERS.find(c => "ch" + c.n === n);
-    if (c) return { key: n, label: `Chapter ${c.n}`, back: "#listen", backLbl: "Listen", ch: c, all: PRACTICE.filter(q => c.objs.includes(q.obj)) };
+    if (c) return { key: n, label: `Chapter ${c.n}`, back: "#listen", backLbl: "Listen", ch: c, all: DIAG.filter(q => c.objs.includes(q.obj)) };
+  }
+  if (n.startsWith("k") && OBJ[n.slice(1)]) {
+    const id = n.slice(1);
+    return { key: n, label: `Check ${id}`, back: "#obj/" + id, backLbl: "Objective " + id, chk: id, all: checkFor(id) };
   }
   const d = DOM[n] || DOMAINS[0];
   return { key: String(d.n), label: `Domain ${d.n}`, back: "#baseline", backLbl: "Baseline", d, all: diagDomain(d.n) };
@@ -360,12 +390,12 @@ function quizSet(n) {
 function renderDiag(n) {
   const set = quizSet(n), all = set.all;
   if (!all.length) { app.innerHTML = `<h1>${set.label} questions</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="${set.back}">Back</a></div>`; return; }
-  const retake = !!set.ch || location.hash.endsWith("/retake");
-  if (!RUN || RUN.dom !== set.key || RUN.retake !== retake) {
+  const retake = !!set.ch || !!set.chk || location.hash.endsWith("/retake");
+  if (!RUN || RUN.dom !== set.key || RUN.retake !== retake || (set.chk && RUN.fresh !== location.hash)) {
     const list = retake ? all : all.filter(q => !S.ans[q.id]);
-    RUN = { dom: set.key, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick" };
+    RUN = { dom: set.key, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick", fresh: location.hash };
   }
-  if (!RUN.list.length || RUN.i >= RUN.list.length) return set.ch ? renderChapterDone(set) : renderDiagDone(set.d, all);
+  if (!RUN.list.length || RUN.i >= RUN.list.length) return set.chk ? renderCheckDone(set) : set.ch ? renderChapterDone(set) : renderDiagDone(set.d, all);
   const d = { n: set.key };
   const q = RUN.list[RUN.i];
   if (!RUN.order) RUN.order = shuffle([0, 1, 2, 3]);
@@ -425,6 +455,24 @@ function renderDiagDone(d, all) {
   <div class="row">${next ? `<a class="btn pri" href="#diag/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#results">See results</a>`}<a class="btn" href="#results">Results so far</a><a class="btn" href="#diag/${d.n}/retake">Retake this domain</a></div>`;
 }
 
+function renderCheckDone(set) {
+  const id = set.chk, o = OBJ[id], all = set.all;
+  const right = all.filter(q => S.ans[q.id] && S.ans[q.id].ok).length;
+  const pass = right / all.length >= PASS_AT;
+  const testout = location.hash.endsWith("/testout");
+  const blind = all.filter(q => S.ans[q.id] && !S.ans[q.id].ok && S.ans[q.id].cf === 2);
+  RUN = null;
+  let note;
+  if (pass && testout && S.st[id] !== 1) { addEv("st", id, { v: 1 }); note = `<p>Passed the test out, so this objective is now marked <b>Studied</b> and <b>Checked</b>.</p>`; }
+  else if (pass) note = `<p>Checked. ${checkState(id).retained ? "Retained as well." : "Check again in a week to mark it Retained."}</p>`;
+  else note = `<p>Not yet: ${Math.ceil(PASS_AT * all.length)} of ${all.length} needed. Read the explanations, go back over the ${DEEP[id] ? "lesson" : "refresher"} and retry.</p>`;
+  app.innerHTML = `<h1>Check ${id}: ${pass ? "passed" : "not yet"}</h1>
+  <div class="card ${pass ? "" : "hl"}"><div class="dom">${esc(o.title)}</div><div class="big">${right}<span class="muted" style="font-size:18px"> / ${all.length} right</span></div>
+  ${note}${blind.length ? `<p class="small">Sure but wrong on ${blind.length} item${blind.length > 1 ? "s" : ""}: read those explanations twice.</p>` : ""}
+  <details><summary class="small">Review the ${all.length} items</summary>${all.map(q => { const a = S.ans[q.id]; return `<p class="stem" style="font-size:16px;margin-top:12px">${esc(q.q)}</p><p><b>Answer:</b> ${esc(q.c[0])}</p>${a ? feedback(q, a) : ""}`; }).join("")}</details></div>
+  <div class="row"><a class="btn pri" href="#obj/${id}">Back to objective ${id}</a><a class="btn" href="#check/${id}">Retake the check</a><a class="btn" href="#session">Today's session</a></div>`;
+}
+
 function renderChapterDone(set) {
   const c = set.ch, all = set.all;
   const right = all.filter(q => S.ans[q.id] && S.ans[q.id].ok).length;
@@ -443,7 +491,7 @@ function renderChapterDone(set) {
 /* ---------- Listen (audiobook) ---------- */
 function chapterRow(c) {
   const on = S.ch[c.n] === 1;
-  const nq = PRACTICE.filter(q => c.objs.includes(q.obj)).length;
+  const nq = DIAG.filter(q => c.objs.includes(q.obj)).length;
   return `<div class="chap"><div><span class="pill">Ch ${c.n}</span> <b>${esc(c.title)}</b> <span class="small muted">${fmtLen(c.len)}</span></div>
     <div class="cells chips">${c.objs.slice().sort(cmpObj).map(id => { const pl = place(id), g = gapsFor(id).length; return `<a class="cell ${pl.p}" href="#obj/${id}" title="${esc(id + " " + OBJ[id].title + ": " + PL[pl.p].label + (g ? ". Has 2024 topics the book may not cover" : ""))}">${id}${g ? "+" : ""}</a>`; }).join("")}</div>
     <div class="row"><button class="btn sm ${on ? "on" : ""}" data-ch="${c.n}">${on ? "Listened ✓" : "Mark listened"}</button>${nq ? `<a class="btn sm" href="#diag/ch${c.n}">Quiz me (${nq})</a>` : ""}</div></div>`;
@@ -501,10 +549,93 @@ function renderResults() {
 function renderMap() {
   const done = OBJS.filter(o => S.st[o.id] === 1).length;
   app.innerHTML = `<h1>Objectives</h1>
-  <p class="muted small">${done} of ${OBJS.length} studied. Each row shows your placement and four steps: Studied, Explained in your words, Checked by a quiz, Retained a week later. Check quizzes and retention arrive with the next build.</p>
+  <p class="muted small">${done} of ${OBJS.length} studied. Each row shows your placement and four steps: Studied, Explained in your words, Checked by a quiz, Retained a week later. Open one to read its refresher or lesson and take its check.</p>
   ${DOMAINS.map(d => { const n = d.objectives.filter(o => S.st[o.id] === 1).length; return `<div class="card"><div class="spread"><div><div class="dom">Domain ${d.n} · ${d.weight}%</div><h2 style="margin:2px 0 0">${esc(d.name)}</h2></div><span class="muted small">${n}/${d.objectives.length}</span></div>
     <div class="bar" style="margin:10px 0"><i style="width:${pct(n / d.objectives.length)}"></i></div>
     <ul class="olist">${d.objectives.map(o => objRow(o)).join("")}</ul></div>`; }).join("")}`;
+}
+
+/* ---------- Refresher and Deep tier ---------- */
+let LEARN = { id: "", tier: "", slide: 0 };
+function chooseTier(id, pl) {
+  pl = pl || place(id);
+  return DEEP[id] && (pl.p === "blind" || pl.p === "weak") ? "deep" : REFRESH[id] ? "refresher" : DEEP[id] ? "deep" : "";
+}
+function renderLearn(id) {
+  const box = $("#learn", app); if (!box) return;
+  const R = REFRESH[id], D = DEEP[id];
+  if (!R && !D) { box.innerHTML = `<div class="card"><h2 style="margin-top:0">Lesson</h2><p class="small muted">The refresher for this objective is not written yet. Use the topics below and the sources at the bottom.</p></div>`; return; }
+  if (LEARN.id !== id) LEARN = { id, tier: chooseTier(id), slide: 0 };
+  if (LEARN.tier === "deep" && !D) LEARN.tier = "refresher";
+  if (LEARN.tier === "refresher" && !R) LEARN.tier = "deep";
+  const tabs = `<div class="row">${R ? `<button class="btn sm ${LEARN.tier === "refresher" ? "on" : ""}" data-tier="refresher">Refresher</button>` : ""}${D ? `<button class="btn sm ${LEARN.tier === "deep" ? "on" : ""}" data-tier="deep">Deep lesson (${D.length} slides)</button>` : ""}</div>`;
+  let body;
+  if (LEARN.tier === "deep") {
+    const n = D.length, i = Math.min(LEARN.slide, n - 1), sl = D[i];
+    body = `<div class="bar" style="margin:12px 0 8px"><i style="width:${pct((i + 1) / n)}"></i></div>
+      <div class="dom">Slide ${i + 1} of ${n}</div><h3 style="margin-top:4px;font-size:18px">${esc(sl.h)}</h3>
+      <ul class="pts">${sl.pts.map(p => `<li>${esc(p)}</li>`).join("")}</ul>${sl.ex ? `<div class="gapnote">${esc(sl.ex)}</div>` : ""}
+      <div class="row" style="margin-top:12px"><button class="btn sm" id="sPrev" ${i ? "" : "disabled"}>Back</button><button class="btn sm pri" id="sNext" ${i < n - 1 ? "" : "disabled"}>Next slide</button>${i === n - 1 ? `<span class="small muted">End of the lesson. Take the check below.</span>` : ""}</div>`;
+  } else {
+    body = `<h3 style="font-size:16px">Key points</h3><ul class="pts">${R.key.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+      <div class="gapnote"><b>The ISC2 lens.</b> ${esc(R.lens)}</div>
+      <h3 style="font-size:16px">Traps</h3><ul class="pts">${R.traps.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+      <h3 style="font-size:16px">Must memorise</h3><ul class="pts memo">${R.memo.map(p => `<li>${esc(p)}</li>`).join("")}</ul>`;
+  }
+  box.innerHTML = `<div class="card"><div class="spread"><h2 style="margin:0">${LEARN.tier === "deep" ? "Deep lesson" : "Refresher"}</h2>${R && D ? tabs : ""}</div>${body}</div>`;
+  $$("[data-tier]", box).forEach(b => b.onclick = () => { LEARN.tier = b.dataset.tier; LEARN.slide = 0; renderLearn(id); });
+  const pv = $("#sPrev", box), nx = $("#sNext", box);
+  if (pv) pv.onclick = () => { LEARN.slide = Math.max(0, LEARN.slide - 1); renderLearn(id); };
+  if (nx) nx.onclick = () => { LEARN.slide++; renderLearn(id); };
+}
+function checkCard(id, pl) {
+  const n = checkFor(id).length;
+  if (!n) return "";
+  const c = checkState(id), l = c.last, studied = S.st[id] === 1;
+  const test = !studied && !c.checked && pl.p === "strong";
+  return `<div class="card"><div class="spread"><h2 style="margin:0">${test ? "Test out" : "Check"} (${n} items)</h2><a class="btn sm pri" href="#check/${id}${test ? "/testout" : ""}">${l ? "Take it again" : test ? "Test out" : "Start the check"}</a></div>
+    <p class="small muted">${test ? "Placed Strong, so skip the lesson if you can: pass " + Math.ceil(PASS_AT * n) + " of " + n + " and this objective counts as studied and checked." : "Pass with " + Math.ceil(PASS_AT * n) + " of " + n + " to mark it Checked. Check again a week later to mark it Retained."}${l ? ` Last: ${l.right}/${l.n} on ${fmtDate(l.at)}.` : ""}${c.due ? " <b>Recheck is due.</b>" : ""}</p></div>`;
+}
+
+/* ---------- Today's session ---------- */
+const SESS_KEY = "cissp.session.v1";
+const dayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+function planSession(force) {
+  let p = lsGet(SESS_KEY, null);
+  if (!force && p && p.day === dayKey() && OBJ[p.obj]) return p;
+  const due = OBJS.filter(o => checkState(o.id).due && checkFor(o.id).length).sort((a, b) => checkState(a.id).firstPass - checkState(b.id).firstPass)[0];
+  const q = queue();
+  const next = (q.find(x => checkFor(x.o.id).length) || q[0] || {}).o;
+  p = { day: dayKey(), re: due ? due.id : "", obj: next ? next.id : (due ? due.id : OBJS[0].id) };
+  lsSet(SESS_KEY, p); return p;
+}
+function sessionSteps(p) {
+  const t0 = dayStart(), steps = [];
+  const att = id => (S.att[id] || []).filter(a => a.at >= t0).pop();
+  if (p.re) { const a = att(p.re); steps.push({ ttl: `Recheck ${p.re}`, sub: "Check it again to lock it in (a week or more since it passed).", href: "#check/" + p.re, done: !!a, res: a && `${a.right}/${a.n}`, min: 4 }); }
+  const o = OBJ[p.obj], hasChk = checkFor(p.obj).length;
+  steps.push({ ttl: `${S.st[p.obj] === 1 ? "Reread" : "Learn"} ${p.obj} ${o.title}`, sub: `${PL[place(p.obj).p].label}: ${chooseTier(p.obj) === "deep" ? "the Deep lesson" : "the refresher"}, then tick Mark studied.`, href: "#obj/" + p.obj, done: S.st[p.obj] === 1, min: chooseTier(p.obj) === "deep" ? 12 : 6 });
+  if (hasChk) { const a = att(p.obj); steps.push({ ttl: `Check ${p.obj}`, sub: `${checkFor(p.obj).length} items. Pass to mark it Checked.`, href: "#check/" + p.obj, done: !!a, res: a && `${a.right}/${a.n}`, min: 4 }); }
+  return steps;
+}
+function sessionCard() {
+  const p = planSession(), st = sessionSteps(p), done = st.filter(s => s.done).length, left = st.filter(s => !s.done).reduce((m, s) => m + s.min, 0);
+  return `<div class="card hl"><div class="spread"><div><div class="dom">Today's session</div><h2 style="margin:2px 0 0">${done === st.length ? "Done for today" : "About " + left + " minutes"}</h2></div><a class="btn pri" href="#session">${done ? "Continue" : "Start"}</a></div>
+    <p class="small muted" style="margin-bottom:0">${st.map(s => (s.done ? "✓ " : "") + esc(s.ttl)).join(" · ")}</p></div>`;
+}
+function renderSession() {
+  const p = planSession(), st = sessionSteps(p);
+  const firstOpen = st.findIndex(s => !s.done), all = firstOpen < 0;
+  app.innerHTML = `<h1>Today's session</h1><p class="muted small">One sitting of about 15 to 20 minutes: a recheck if one is due, the next objective by weakness and exam weight, then its check. It stays the same all day; ask for a different one if it does not suit.</p>
+  <div class="card"><ol class="steps">${st.map((s, i) => `<li class="${s.done ? "done" : ""}"><div class="grow"><a href="${s.href}"><b>${esc(s.ttl)}</b></a>${s.res ? ` <span class="pill">${s.res}</span>` : ""}<div class="small muted">${esc(s.sub)} <span>(about ${s.min} min)</span></div></div>${i === firstOpen ? `<a class="btn sm pri" href="${s.href}">Go</a>` : ""}</li>`).join("")}</ol></div>
+  ${all ? `<div class="card"><p><b>That is today's session.</b> Another round, or stop here.</p></div>` : ""}
+  <div class="row"><button class="btn" id="another">${all ? "Another session" : "Pick a different objective"}</button><a class="btn" href="#home">Back to Today</a></div>`;
+  $("#another", app).onclick = () => {
+    const cur = planSession(), q = queue().filter(x => x.o.id !== cur.obj && checkFor(x.o.id).length);
+    const nx = q[0]; if (!nx) { toast("Nothing else queued."); return; }
+    lsSet(SESS_KEY, { day: dayKey(), re: all ? "" : cur.re, obj: nx.o.id }); renderSession();
+  };
 }
 
 /* ---------- One objective ---------- */
@@ -526,7 +657,9 @@ function renderObj(id) {
   <div class="row" style="margin:8px 0 4px">${pill(pl.p, pl.tentative)}<span class="small muted">Self-rating: ${r === undefined ? `<a href="#rate/${o.d.n}">not rated</a>` : RATE_LBL[r]} · Study tier: ${PL[pl.p].tier}</span></div>
   <p class="small muted">${esc(PL[pl.p].tip)}</p>
   <div class="card"><div class="spread"><h2 style="margin:0">Progress</h2><button class="btn sm ${S.st[id] === 1 ? "on" : ""}" id="studied">${S.st[id] === 1 ? "Studied ✓" : "Mark studied"}</button></div>
-    <div class="state" style="margin-top:10px">${objStates(id).map(s => `<span class="${s.on ? "on" : ""}" ${s.later ? 'title="Arrives with check quizzes"' : ""}>${s.k}${s.later ? " (soon)" : ""}</span>`).join("")}</div></div>
+    <div class="state" style="margin-top:10px">${objStates(id).map(s => `<span class="${s.on ? "on" : ""}">${s.k}</span>`).join("")}</div></div>
+  <div id="learn"></div>
+  ${checkCard(id, pl)}
   ${listenCard(id)}
   <div class="card"><h2 style="margin-top:0">Topics</h2><p class="small muted">Tick each one once you could explain it.</p>
     <ul class="checklist">${o.topics.map((t, i) => `<li><label><input type="checkbox" data-top="${id}#${i}" ${S.top[id + "#" + i] === 1 ? "checked" : ""}><span>${esc(t)}${gapsFor(id).includes(t) || gapsFor(id)[0] === "*" ? ` <span class="pill" title="Added in the 2024 outline; the 9th edition may not cover it">2024</span>` : ""}</span></label></li>`).join("")}</ul></div>
@@ -535,7 +668,8 @@ function renderObj(id) {
     <textarea id="note" placeholder="Write it the way you would say it.">${esc(note)}</textarea>
     <p class="small muted">Counts as Explained at 40 characters. Saves as you type${SYNC ? " and syncs to your Sheet" : " on this device"}.</p></div>
   ${dq.length ? `<div class="card"><h2 style="margin-top:0">Diagnostic questions</h2>${dq.map(q => { const a = S.ans[q.id]; return `<details style="margin:8px 0"><summary>${a ? (a.ok ? "Right" : "Missed") + " · " + CF_LBL[a.cf] : "Not answered"}: ${esc(q.q.length > 90 ? q.q.slice(0, 88) + "..." : q.q)}</summary>${a ? `<p class="stem" style="font-size:16px">${esc(q.q)}</p><p><b>Answer:</b> ${esc(q.c[0])}</p>${feedback(q, a)}` : `<p class="small"><a href="#diag/${o.d.n}">Answer it in the diagnostic</a> first.</p>`}</details>`; }).join("")}</div>` : ""}
-  <div class="card"><h2 style="margin-top:0">Sources</h2><p class="small"><a href="${OUTLINE.source}" target="_blank" rel="noopener">ISC2 CISSP exam outline</a>. Lessons, sources and check quizzes for each objective arrive in the next build, starting with your weakest areas.</p></div>`;
+  <div class="card"><h2 style="margin-top:0">Sources</h2><ul class="small" style="margin:4px 0;padding-left:18px">${["outline"].concat((REFRESH[id] && REFRESH[id].src) || []).filter(k => SOURCES[k]).map(k => `<li><a href="${SOURCES[k].u}" target="_blank" rel="noopener">${esc(SOURCES[k].t)}</a></li>`).join("")}</ul><p class="small muted">Free primary sources. The lessons here are original summaries, not copies.</p></div>`;
+  renderLearn(id);
   $("#studied", app).onclick = () => { addEv("st", id, { v: S.st[id] === 1 ? 0 : 1 }); renderObj(id); };
   $$("[data-top]", app).forEach(cb => cb.onchange = () => addEv("top", cb.dataset.top, { v: cb.checked ? 1 : 0 }));
   const ta = $("#note", app);

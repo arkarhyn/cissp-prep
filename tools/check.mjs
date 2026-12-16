@@ -115,6 +115,51 @@ if (fs.existsSync(path.join(root, "data/chapters.js"))) {
   }
 } else if (full) err("data/chapters.js", "missing");
 
+// Refresher and Deep tier (data/sources.js, content/*.js).
+const cdir = path.join(root, "content");
+const cfiles = fs.existsSync(cdir) ? fs.readdirSync(cdir).filter(f => f.endsWith(".js")).sort() : [];
+if (fs.existsSync(path.join(root, "data/sources.js"))) {
+  vm.runInContext(fs.readFileSync(path.join(root, "data/sources.js"), "utf8") + "\n;globalThis.SOURCES=SOURCES;globalThis.REFRESH=REFRESH;globalThis.DEEP=DEEP;", ctx, { filename: "data/sources.js" });
+  for (const f of cfiles) {
+    try { vm.runInContext(fs.readFileSync(path.join(cdir, f), "utf8"), ctx, { filename: "content/" + f }); } catch (e) { err("content/" + f, "does not load: " + e.message); }
+  }
+  const bad = (where, s) => { const t = String(s); if (/—|–/.test(t)) err(where, "em or en dash"); if (/\s-\s/.test(t)) err(where, "hyphen used as a clause separator"); };
+  const list = (where, arr, lo, hi, maxw, what) => {
+    if (!Array.isArray(arr) || arr.length < lo || arr.length > hi) { err(where, `${what} needs ${lo} to ${hi} entries`); return; }
+    arr.forEach((p, i) => { if (typeof p !== "string" || !p.trim()) err(where, `${what}[${i}] is empty`); else { if (words(p) > maxw) err(where, `${what}[${i}] is ${words(p)} words (max ${maxw})`); bad(where, p); } });
+  };
+  for (const [id, r] of Object.entries(ctx.REFRESH)) {
+    const w = "REFRESH " + id;
+    if (!objIds.has(id)) { err(w, "unknown objective"); continue; }
+    if (onlyDomain && id.split(".")[0] !== onlyDomain) continue;
+    list(w, r.key, 5, 8, 45, "key"); list(w, r.traps, 2, 3, 45, "traps"); list(w, r.memo, 3, 6, 45, "memo");
+    if (typeof r.lens !== "string" || !r.lens.trim() || words(r.lens) > 60) err(w, "lens needs 1 to 2 sentences (max 60 words)"); else bad(w, r.lens);
+    for (const k of r.src || []) if (!ctx.SOURCES[k]) err(w, `unknown source "${k}"`);
+    if ((r.src || []).length > 3) err(w, "at most 3 sources");
+  }
+  for (const [id, d] of Object.entries(ctx.DEEP)) {
+    const w = "DEEP " + id;
+    if (!objIds.has(id)) { err(w, "unknown objective"); continue; }
+    if (onlyDomain && id.split(".")[0] !== onlyDomain) continue;
+    if (!Array.isArray(d) || d.length < 6 || d.length > 9) { err(w, "needs 6 to 9 slides"); continue; }
+    d.forEach((sl, i) => {
+      if (!sl || typeof sl.h !== "string" || !sl.h.trim()) err(w, `slide ${i + 1} has no title`); else bad(w, sl.h);
+      list(w + " slide " + (i + 1), sl && sl.pts, 2, 6, 45, "pts");
+      if (sl && sl.ex != null) { if (typeof sl.ex !== "string" || words(sl.ex) > 80) err(w, `slide ${i + 1} ex is over 80 words`); else bad(w, sl.ex); }
+    });
+  }
+  if (full) {
+    for (const id of objIds) {
+      if (!ctx.REFRESH[id]) err("REFRESH", `objective ${id} has no refresher`);
+      const n = ctx.QUESTIONS.filter(q => q && q.set === "check" && q.obj === id).length;
+      if (n !== 5) err(`objective ${id}`, `has ${n} check items, want 5`);
+    }
+    const html2 = fs.readFileSync(path.join(root, "index.html"), "utf8");
+    for (const f of cfiles) if (!html2.includes(`src="content/${f}`)) err("index.html", `content/${f} has no script tag`);
+    if (!html2.includes('src="data/sources.js')) err("index.html", "data/sources.js has no script tag");
+  }
+} else if (full) err("data/sources.js", "missing");
+
 if (full) {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const f of files) if (!html.includes(`src="questions/${f}`)) err("index.html", `questions/${f} has no script tag`);

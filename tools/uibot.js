@@ -91,14 +91,23 @@
     step = "sequences";
     for (const q of SEQS) {
       await open("#drills"); await click(`a[href="#seq/${q.id}/learn"]`);
+      const shown = e => e && getComputedStyle(e).visibility === "visible" && e.getClientRects().length > 0;
       for (let i = 0; i < q.steps.length; i++) {
         await wait(700);
+        if (shown($("#sqCover"))) {
+          ok(shown($(".slots li.cur .nm")) && !$$(".tile").some(shown), `${q.id} step ${i + 1}: names and tiles must not be on screen together`);
+          ok($$(".slots li:not(.veil)").every(e => { const b = e.getBoundingClientRect(); return e.classList.contains("done") || (b.top >= el("#sqFb").getBoundingClientRect().bottom - 1 && b.bottom <= innerHeight); }), `${q.id} step ${i + 1}: part of the piece is hidden`);
+          await click("#sqCover"); await wait(700);
+        }
+        ok(shown($(`.tile[data-ix="${i}"]`)) && !$$(".slots li:not(.done) .nm").some(shown) && !$$(".slots li:not(.done) .clue").some(shown), `${q.id} step ${i + 1}: the answer is on screen`);
         const r = el(".slots li.cur").getBoundingClientRect(), t = el(".tray").getBoundingClientRect(), side = t.left > r.left + 20;
         ok(r.top >= el("#sqFb").getBoundingClientRect().bottom - 1 && r.bottom <= (side ? innerHeight : t.top) + 1, `${q.id} step ${i + 1} is hidden`);
         await click(`.tile[data-ix="${i}"]`);
       }
       ok(/Clean run/.test(text()), q.id + " learn run not clean");
-      await click(`a.pri[href="#seq/${q.id}/guided"]`);
+      await click("#sqAgain"); await click("#sqCover"); await click('.tile[data-ix="2"]');
+      ok(shown($(".slots li.cur .clue")) && !shown($(".slots li.cur .nm")), q.id + ": a miss in Learn should show the clue, not the name");
+      await open("#drills"); await click(`a.pri[href="#seq/${q.id}/guided"]`);
       ok(!$(".slots .nm").textContent && $(".clue"), "guided should show clues, not names");
       await click('.tile[data-ix="3"]');
       ok($('.tile[data-ix="3"]').classList.contains("bad") && $(".slots li.cur").classList.contains("bad"), "miss not shown where it was tapped");

@@ -607,7 +607,7 @@ const drillsCard = () => `<div class="card"><div class="spread"><h2 style="margi
 function renderDrills() {
   app.innerHTML = `<h1>Drills</h1><p class="muted small">A few minutes each. Answers here never change your placement or your checks.</p>
   <div class="card">${drillRows()}</div>
-  <div class="card"><h2 style="margin-top:0">Sequences</h2><p class="small muted">Processes whose order the exam expects you to know. Learn shows the order, Guided gives a clue for each step, From memory gives nothing.</p>
+  <div class="card"><h2 style="margin-top:0">Sequences</h2><p class="small muted">Processes whose order the exam expects you to know. Learn shows a few steps, covers them, and you tap them back. Guided gives a clue for each step. From memory gives nothing.</p>
   ${SEQS.map(q => `<div class="obj"><div class="t">${esc(q.title)} <a class="small" href="#obj/${q.obj}">${q.obj}</a></div>
     <div class="modes">${MODES.map(m => { const b = seqBest(q.id, m); return `<a class="btn ${seqLevel(q.id) === m ? "pri" : ""}" href="#seq/${q.id}/${m}"><span>${SEQ_MODE[m]}<small>${b.clean != null ? `✓ clean in ${fmtSec(b.clean)}` : b.runs ? `${b.runs} run${b.runs > 1 ? "s" : ""}` : "not done yet"}</small></span></a>`; }).join("")}</div></div>`).join("")}</div>`;
 }
@@ -624,6 +624,8 @@ function seqNew(seq, mode) {
   while (order.every((x, i) => x === i)) order = shuffle(ix);
   return { id: seq.id, mode, order, i: 0, n: ix.length, miss: ix.map(() => 0), hints: 0, t: 0, done: false };
 }
+// Learn goes in pieces of three or four steps: the index each piece starts at.
+function seqPieces(n) { const p = Math.max(1, Math.round(n / 3)); return Array.from({ length: p }, (_, i) => Math.ceil(i * n / p)); }
 function seqTap(run, ix) {
   if (run.done || ix < run.i) return "none";
   if (ix !== run.i) { run.miss[run.i]++; return "miss"; }
@@ -632,9 +634,10 @@ function seqTap(run, ix) {
 }
 function seqSummary(run) {
   const bad = run.miss.filter(Boolean).length;
-  return { id: run.id, mode: run.mode, t: Math.round(run.t * 10) / 10, miss: run.miss.reduce((a, b) => a + b, 0), hints: run.hints, acc: (run.n - bad) / run.n, clean: !bad && !run.hints };
+  return { id: run.id, mode: run.mode, v: 2, t: Math.round(run.t * 10) / 10, miss: run.miss.reduce((a, b) => a + b, 0), hints: run.hints, acc: (run.n - bad) / run.n, clean: !bad && !run.hints };
 }
-const seqAll = () => { const l = lsGet(SEQ_KEY, []); return Array.isArray(l) ? l : []; };
+// Learn runs without v: 2 come from the first version, which left the names on screen. They do not count.
+const seqAll = () => { const l = lsGet(SEQ_KEY, []); return Array.isArray(l) ? l.filter(r => r.mode !== "learn" || r.v === 2) : []; };
 const seqRuns = (id, mode) => seqAll().filter(r => r.id === id && (!mode || r.mode === mode));
 function seqBest(id, mode) { const l = seqRuns(id, mode), c = l.filter(r => r.clean).map(r => r.t); return { runs: l.length, clean: c.length ? Math.min(...c) : null }; }
 // The level to try next: Learn once, then Guided until a clean run, then From memory.
@@ -652,12 +655,12 @@ let seqTimer = 0;
 function renderSeq(seq, mode) {
   if (!SEQ_MODE[mode]) mode = seqLevel(seq.id);
   const run = seqNew(seq, mode), N = seq.steps;
-  const ask = { learn: "Tap the steps in the order shown.", guided: "Read the clue, then tap the step it describes.", memory: "Tap the steps in order." }[mode];
+  const learn = mode === "learn", ask = { learn: "", guided: "Read the clue, then tap the step it describes.", memory: "Tap the steps in order." }[mode];
   app.innerHTML = `<div class="qhead"><a href="#drills">Drills</a><span>${SEQ_MODE[mode]} · <span id="sqT">0 s</span></span></div>
   <h1>${esc(seq.title)}</h1>
   <div class="seqfb" id="sqFb" role="status">${ask}</div>
-  <div class="seq"><ol class="slots">${N.map(x => `<li><span class="no"></span><div class="grow"><b class="nm">${mode === "learn" ? esc(x.s) : ""}</b>${mode === "memory" ? "" : `<div class="clue">${esc(x.d)}</div>`}</div></li>`).join("")}</ol>
-  <div class="tray"><div class="tiles">${run.order.map(ix => `<button class="tile" data-ix="${ix}">${esc(N[ix].s)}</button>`).join("")}</div>
+  <div class="seq"><ol class="slots">${N.map(x => `<li><span class="no"></span><div class="grow"><b class="nm">${learn ? esc(x.s) : ""}</b>${mode === "memory" ? "" : `<div class="clue">${esc(x.d)}</div>`}</div></li>`).join("")}</ol>
+  <div class="tray">${learn ? `<button class="btn pri" id="sqCover">Cover them</button>` : ""}<div class="tiles">${run.order.map(ix => `<button class="tile" data-ix="${ix}">${esc(N[ix].s)}</button>`).join("")}</div>
   <div class="row" style="margin-top:10px"><button class="btn sm" id="sqHint">Hint</button><button class="btn sm" id="sqOver">Restart</button></div></div></div>
   <div id="sqEnd"></div>`;
   const slots = $$(".slots li", app), tiles = $$(".tile", app), fb = $("#sqFb", app);
@@ -670,20 +673,31 @@ function renderSeq(seq, mode) {
   // On a phone the tiles are pinned at the bottom: keep the current step, and the one after it, above them.
   const tray = $(".tray", app), top = $("header").offsetHeight;
   fb.style.top = top + "px";
+  let looking = false, end = run.n; // Learn: the piece on show runs from run.i up to end
   const keepInView = () => {
     const cur = slots[run.i]; if (!cur) return;
     const from = fb.getBoundingClientRect().bottom, to = getComputedStyle(tray).bottom === "0px" ? tray.getBoundingClientRect().top : innerHeight;
-    const r = cur.getBoundingClientRect(), after = (slots[run.i + 1] || cur).getBoundingClientRect();
+    const r = cur.getBoundingClientRect(), after = (slots[looking ? end - 1 : run.i + 1] || cur).getBoundingClientRect();
     if (r.top >= from && after.bottom <= to) return;
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollBy({ top: r.top - top - fb.offsetHeight - (to - from) / 4, behavior: calm ? "auto" : "smooth" });
+    window.scrollBy({ top: r.top - top - fb.offsetHeight - (looking ? 8 : (to - from) / 4), behavior: calm ? "auto" : "smooth" });
+  };
+  const look = on => {
+    looking = on;
+    if (on) end = seqPieces(run.n).find(x => x > run.i) || run.n;
+    slots.forEach((li, i) => li.classList.toggle("veil", i >= (on ? end : run.i)));
+    tray.classList.toggle("looking", on);
+    const span = `steps ${run.i + 1} to ${end}`;
+    say(on && run.i ? "ok" : "", on ? `${run.i ? `✓ Steps 1 to ${run.i} placed. ` : ""}Look at ${span}, then cover them.` : `Tap ${span} in order.`);
+    keepInView();
   };
   mark();
+  if (learn) { look(true); $("#sqCover", app).onclick = () => look(false); }
   let last = Date.now();
   clearInterval(seqTimer);
   seqTimer = setInterval(() => {
     const now = Date.now(), el = $("#sqT", app);
-    if (!document.hidden) run.t += Math.min(now - last, 1000) / 1000;
+    if (!document.hidden && !looking) run.t += Math.min(now - last, 1000) / 1000;
     last = now;
     if (el) el.textContent = fmtSec(run.t);
   }, 250);
@@ -692,16 +706,18 @@ function renderSeq(seq, mode) {
     if (res === "none") return;
     if (res === "miss") {
       flash(b, "bad"); flash(slots[at], "bad");
-      say("bad", `✗ ${N[ix].s} comes later. ${mode === "memory" ? `What is step ${at + 1}?` : `Look at step ${at + 1} again.`}`);
+      if (learn) slots[at].classList.add("peek");
+      say("bad", `✗ ${N[ix].s} comes later. ${mode === "memory" ? `What is step ${at + 1}?` : learn ? `Read the clue now showing for step ${at + 1}.` : `Look at step ${at + 1} again.`}`);
       return;
     }
     tiles.forEach(t => t.classList.remove("hint"));
     b.classList.add("used"); b.disabled = true;
     $(".nm", slots[at]).textContent = N[at].s;
+    slots[at].classList.remove("veil", "peek");
     flash(slots[at], "ok");
     say("ok", `✓ Step ${at + 1}: ${N[at].s}`);
     mark();
-    if (run.done) renderSeqDone(seq, run); else keepInView();
+    if (run.done) renderSeqDone(seq, run); else if (learn && run.i === end) look(true); else keepInView();
   });
   $("#sqHint", app).onclick = () => { run.hints++; tiles.find(t => Number(t.dataset.ix) === run.i).classList.add("hint"); say("", `Hint: step ${run.i + 1} is outlined.`); };
   $("#sqOver", app).onclick = () => renderSeq(seq, mode);

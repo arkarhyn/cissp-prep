@@ -37,7 +37,7 @@ Ideas carried over from a checklist trainer: feedback where you tapped, a guided
 - **Drill my misses:** up to ten questions answered wrong or guessed, oldest first. A right, unguessed answer on a later day clears an item.
 - **Mixed set:** up to ten already-met questions across objectives marked Studied, topic hidden until answered. Unlocks at two.
 - Answers in both are `ans` events with `v: 1`: they feed the miss list only, never placement or checks.
-- **Sequence drills** (`data/sequences.js`): tap a process's steps in order. Learn shows the order, Guided gives clues, From memory gives nothing. Misses, hints, time, best clean run. Kept on the device.
+- **Sequence drills** (`data/sequences.js`): tap a process's steps in order. Learn shows three or four steps, covers them and asks for them back, piece by piece (never a name on screen that matches a tile to tap), Guided gives clues, From memory gives nothing. Misses, hints, time, best clean run. Kept on the device.
 - **Recall mode:** covers a refresher's "Must memorise" lines until tapped.
 - **Resume:** a half-done check, drill or chapter quiz (one day) and a Deep lesson's slide (14 days) come back from Today. Kept on the device.
 - **Reach:** Next stays pinned, keys on a laptop, 44 px targets on any touch screen.

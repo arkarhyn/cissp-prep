@@ -113,9 +113,17 @@ test("sequences: an ideal run is clean, a wrong tap is a miss on the step being 
 test("sequences: Learn, then Guided until clean, then From memory", () => {
   const at = runs => loadApp([], { "cissp.seq.v1": runs }).run(`seqLevel("incident")`);
   assert.equal(at([]), "learn");
-  assert.equal(at([{ id: "incident", mode: "learn", clean: true, t: 9, at: 1 }]), "guided");
+  assert.equal(at([{ id: "incident", mode: "learn", v: 2, clean: true, t: 9, at: 1 }]), "guided");
+  assert.equal(at([{ id: "incident", mode: "learn", clean: true, t: 9, at: 1 }]), "learn", "a run of the old Learn does not count");
   assert.equal(at([{ id: "incident", mode: "guided", clean: false, t: 9, at: 1 }]), "guided");
   assert.equal(at([{ id: "incident", mode: "guided", clean: true, t: 9, at: 1 }]), "memory");
+});
+test("sequences: Learn pieces hold two to four steps and cover every length", () => {
+  for (let n = 4; n <= 10; n++) {
+    const p = loadApp([]).run(`seqPieces(${n})`), sizes = p.map((x, i) => (p[i + 1] ?? n) - x);
+    assert.equal(p[0], 0);
+    assert.ok(sizes.every(x => x >= 2 && x <= 4), n + ": " + sizes);
+  }
 });
 test("recall: every memorise line keeps a cue and hides something", () => {
   const bad = loadApp([]).run(`Object.values(REFRESH).flatMap(r => r.memo).filter(p => { const c = memoCue(p).replace(/\\.\\.\\.$/, ""); return !c || c.length >= p.length - 3; })`);

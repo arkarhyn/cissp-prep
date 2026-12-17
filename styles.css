@@ -180,6 +180,9 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 .slots li.done .no{background:var(--ok);color:#fff}
 .slots li.done .no::before{content:"\2713"}
 .slots li.bad,.tile.bad{border-color:var(--bad)!important;background:var(--badbg)}
+.slots li.veil .nm,.slots li.veil:not(.peek) .clue{visibility:hidden}
+.tray.looking>:not(#sqCover),.tray:not(.looking)>#sqCover{display:none}
+#sqCover{width:100%;min-height:56px}
 .clue{font-size:14px;line-height:1.35;color:var(--muted)}
 .tray{position:sticky;top:70px}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}

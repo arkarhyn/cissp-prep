@@ -30,9 +30,19 @@ A personal CISSP study site for one learner who already works in cyber security:
 States: Studied, Explained (note of 40+ characters), Checked (80%+ on the check), Retained (passed a recheck 7+ days after the first pass). Domain bars, exam countdown and weekly pace.
 
 ### 4. Today
-Built: study-next queue and a one-tap 15 to 20 minute session (a due recheck, the next objective by weakness and exam weight, then its check). The plan is kept for the day on the device.
+Built: resume card, quick drills, study-next queue and a one-tap 15 to 20 minute session (a due recheck, the next objective by weakness and exam weight, then its check). The plan is kept for the day on the device.
 
-### 5. Review (planned)
+### 5. Drills (built)
+Ideas carried over from a checklist trainer: feedback where you tapped, a guided and a from-memory mode, and replaying what you miss.
+- **Drill my misses:** up to ten questions answered wrong or guessed, oldest first. A right, unguessed answer on a later day clears an item.
+- **Mixed set:** up to ten already-met questions across objectives marked Studied, topic hidden until answered. Unlocks at two.
+- Answers in both are `ans` events with `v: 1`: they feed the miss list only, never placement or checks.
+- **Sequence drills** (`data/sequences.js`): tap a process's steps in order. Learn shows the order, Guided gives clues, From memory gives nothing. Misses, hints, time, best clean run. Kept on the device.
+- **Recall mode:** covers a refresher's "Must memorise" lines until tapped.
+- **Resume:** a half-done check, drill or chapter quiz (one day) and a Deep lesson's slide (14 days) come back from Today. Kept on the device.
+- **Reach:** Next stays pinned, keys on a laptop, 44 px targets on any touch screen.
+
+### 5b. Review (planned)
 Spaced-repetition flashcards for memorise items; a mistake log where each miss is tagged (didn't know / misread / overthought / technical-vs-manager trap).
 
 ### 6. Quizzes and mocks (planned)
@@ -51,7 +61,8 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P0 | Shell, outline data, sync, checker, PWA | Built |
 | P1 | Baseline: self-rate, 124 diagnostic items, placement, heat map, tracker, notes | Built |
 | P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Built (Deep tier: weakest objectives so far) |
-| P3 | Flashcards, mistake log | |
+| P2b | Drills, Recall mode, resume, sequences (first three) | Built |
+| P3 | Flashcards (scored recall), mistake log with reasons, time per question. Needs Code.gs updated and redeployed first: it drops event kinds it does not know | |
 | P4 | Mock pool and engine, readiness gauge | |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |
 | P5 | Outside practice scores, note review | |

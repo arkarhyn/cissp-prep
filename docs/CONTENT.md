@@ -70,3 +70,7 @@ Deep slides go further than the refresher: define each term, show how the pieces
 ### Check items (`questions/chk-*.js`)
 
 Five per objective: `chk-<obj>-01` to `-05`, `set: "check"`. Two lv 1 and three lv 2 (scenario). Each tests a different topic of the objective. The same field rules and limits as diagnostics apply.
+
+## Sequences (`data/sequences.js`)
+
+Only processes with one order that ISC2, NIST or an RFC publishes; name it in `src` and `note`. Four to ten steps, in the right order. `s` is the step's name (6 words max); `d` is the clue shown in Guided (18 words max). A clue must fit its own step and no other, and must not contain the step's name. A separate reviewer checks order and clues against the source.

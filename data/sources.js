@@ -31,6 +31,7 @@ const SOURCES = {
   "owasp-tm":     { t: "OWASP: Threat Modeling", u: "https://owasp.org/www-community/Threat_Modeling" },
   "owasp-api":    { t: "OWASP API Security Project", u: "https://owasp.org/www-project-api-security/" },
   "owasp-proactive": { t: "OWASP Proactive Controls", u: "https://owasp.org/www-project-proactive-controls/" },
+  "rfc3227":      { t: "RFC 3227: Evidence Collection and Archiving", u: "https://www.rfc-editor.org/rfc/rfc3227" },
   "rfc4120":      { t: "RFC 4120: Kerberos", u: "https://www.rfc-editor.org/rfc/rfc4120" },
   "rfc6749":      { t: "RFC 6749: OAuth 2.0", u: "https://www.rfc-editor.org/rfc/rfc6749" },
   "rfc7519":      { t: "RFC 7519: JSON Web Token", u: "https://www.rfc-editor.org/rfc/rfc7519" },

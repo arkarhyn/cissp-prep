@@ -38,6 +38,8 @@ const fmtLen = s => { const m = Math.round((typeof s === "number" ? s : secs(s))
 
 /* ---------- Storage ---------- */
 const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
+// Kept on this device only, never synced: a quiz and a lesson in progress, the Recall toggle, sequence runs.
+const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("This browser would not save. Export a backup from Settings."); } };
 
@@ -50,12 +52,12 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {} };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {} };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
       case "rate": S.rate[e.i] = e.v; break;
-      case "ans": S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; if (e.i.startsWith("chk-")) checkAnswer(e); break;
+      case "ans": trackMiss(e); if (e.v === 1) break; S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; if (e.i.startsWith("chk-")) checkAnswer(e); break;
       case "note": S.note[e.i] = { t: e.t || "", at: e.at }; break;
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
@@ -63,6 +65,15 @@ function derive() {
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
     }
   }
+}
+// Answers given in a drill (Mixed set, Drill my misses) carry v: 1. They count for the miss list only,
+// never for placement or a check, so repeats cannot inflate progress.
+// An item is on the miss list from a wrong answer or a guess until a right, unguessed answer on a later day.
+function trackMiss(e) {
+  S.seen[e.i] = e.at;
+  const m = S.miss[e.i];
+  if (!e.ok || !(e.cf >= 1)) S.miss[e.i] = { at: e.at, n: (m ? m.n : 0) + 1 };
+  else if (m && dayKey(e.at) > dayKey(m.at)) delete S.miss[e.i];
 }
 // A check attempt is one run through an objective's items: it ends when all are answered, and a
 // repeated item starts a new one. Derived from the answers alone, so no new sync kind is needed.
@@ -258,9 +269,10 @@ let view = "";
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("sync=")) { handleSyncHash(h); return; }
-  const [v, a] = h.split("/");
+  const [v, a, b] = h.split("/");
+  clearInterval(seqTimer);
   view = v || "home";
-  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -272,6 +284,10 @@ function route() {
     case "obj": return OBJ[a] ? renderObj(a) : renderMap();
     case "check": return OBJ[a] ? renderDiag("k" + a) : renderMap();
     case "session": return renderSession();
+    case "drills": return renderDrills();
+    case "mixed": return renderDiag("mix");
+    case "misses": return renderDiag("miss");
+    case "seq": return SEQ[a] ? renderSeq(SEQ[a], b) : renderDrills();
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -288,6 +304,8 @@ async function handleSyncHash(h) {
   route();
 }
 window.addEventListener("hashchange", route);
+// Start a page again even when it is already the one in the address (a link to it would do nothing).
+const go = h => { RUN = null; if (location.hash === h) route(); else location.hash = h; };
 
 /* ---------- Today ---------- */
 function renderHome() {
@@ -306,7 +324,9 @@ function renderHome() {
       <a class="btn pri" href="${!b.rateDone ? "#rate/" + firstUnrated() : "#diag/" + firstUndiagnosed()}">${!b.rateDone ? (b.rated ? "Continue rating" : "Start rating") : (b.answered ? "Continue diagnostic" : "Start diagnostic")}</a>
       ${b.answered ? ` <a class="btn" href="#results">See results so far</a>` : ""}</div>`;
   }
+  html += resumeCard();
   if (b.rateDone) html += sessionCard();
+  html += drillsCard();
   html += `<div class="grid2">
     <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
       `<div class="big">${days > 0 ? days : 0}</div><div class="muted">days to ${esc(S.exam)}</div><p class="small">${paceLine(days, OBJS.length - done)}</p>`}</div>
@@ -373,9 +393,13 @@ function renderRate(n) {
 
 /* ---------- Diagnostic runner ---------- */
 let RUN = null;
-// A quiz set is a domain's diagnostic ("3") or a book chapter's objectives ("ch7", always all items).
+const RUN_KEEP = DAY, LESSON_KEEP = 14 * DAY, DRILL_N = 10;
+// A quiz set is a domain's diagnostic ("3"), a book chapter's objectives ("ch7", always all items),
+// one objective's check ("k1.7"), or a drill ("mix", "miss") that picks its own items.
 function quizSet(n) {
   n = String(n);
+  if (n === "mix") return { key: n, label: "Mixed set", back: "#drills", backLbl: "Drills", drill: true, hash: "#mixed", make: mixedItems, all: [] };
+  if (n === "miss") return { key: n, label: "My misses", back: "#drills", backLbl: "Drills", drill: true, hash: "#misses", make: missItems, all: [] };
   if (n.startsWith("ch") && HAS_BOOK) {
     const c = CHAPTERS.find(c => "ch" + c.n === n);
     if (c) return { key: n, label: `Chapter ${c.n}`, back: "#listen", backLbl: "Listen", ch: c, all: DIAG.filter(q => c.objs.includes(q.obj)) };
@@ -387,25 +411,50 @@ function quizSet(n) {
   const d = DOM[n] || DOMAINS[0];
   return { key: String(d.n), label: `Domain ${d.n}`, back: "#baseline", backLbl: "Baseline", d, all: diagDomain(d.n) };
 }
+// Runs that would otherwise start over are kept for a day. A domain's diagnostic needs no copy: it already skips what you answered.
+const keeps = set => !!(set.drill || set.chk || set.ch);
+function saveRun() {
+  if (!RUN || !keeps(quizSet(RUN.dom)) || (!RUN.i && RUN.phase === "pick")) return;
+  lsSet(RUN_KEY, Object.assign({}, RUN, { list: RUN.list.map(q => q.id), at: Date.now() }));
+}
+function dropRun(key) { const v = lsGet(RUN_KEY, null); if (v && v.dom === key) localStorage.removeItem(RUN_KEY); }
+function savedRun(key, hash) {
+  const v = lsGet(RUN_KEY, null);
+  if (!v || v.dom !== key || v.fresh !== hash || !(Date.now() - v.at < RUN_KEEP)) return null;
+  if (!Array.isArray(v.list) || !v.list.length || !(v.i < v.list.length) || v.list.some(id => !QUESTION[id])) return null;
+  if (String(key).startsWith("k")) {
+    // Resume a check only if the log agrees on what has been answered so far. If it was started again
+    // elsewhere, carrying on here would never complete an attempt.
+    const ids = v.list.slice(0, v.i + (v.phase === "fb" ? 1 : 0)), open = S.open[String(key).slice(1)];
+    if (ids.length < v.list.length && !(open && open.ids.size === ids.length && ids.every(id => open.ids.has(id)))) return null;
+  }
+  return Object.assign({}, v, { list: v.list.map(id => QUESTION[id]), resumed: true });
+}
 function renderDiag(n) {
   const set = quizSet(n), all = set.all;
-  if (!all.length) { app.innerHTML = `<h1>${set.label} questions</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="${set.back}">Back</a></div>`; return; }
-  const retake = !!set.ch || !!set.chk || location.hash.endsWith("/retake");
+  if (!set.drill && !all.length) { app.innerHTML = `<h1>${set.label} questions</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="${set.back}">Back</a></div>`; return; }
+  const retake = !!set.drill || !!set.ch || !!set.chk || location.hash.endsWith("/retake");
   if (!RUN || RUN.dom !== set.key || RUN.retake !== retake || (set.chk && RUN.fresh !== location.hash)) {
-    const list = retake ? all : all.filter(q => !S.ans[q.id]);
-    RUN = { dom: set.key, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick", fresh: location.hash };
+    RUN = keeps(set) ? savedRun(set.key, location.hash) : null;
+    if (!RUN) {
+      const list = set.drill ? set.make() : retake ? all : all.filter(q => !S.ans[q.id]);
+      if (set.drill && !list.length) return renderDrills();
+      RUN = { dom: set.key, retake, list, i: 0, right: 0, blind: [], pick: null, order: null, phase: "pick", fresh: location.hash, a: null, log: [] };
+    }
   }
-  if (!RUN.list.length || RUN.i >= RUN.list.length) return set.chk ? renderCheckDone(set) : set.ch ? renderChapterDone(set) : renderDiagDone(set.d, all);
-  const d = { n: set.key };
+  if (!RUN.list.length || RUN.i >= RUN.list.length) {
+    dropRun(set.key);
+    return set.drill ? renderDrillDone(set) : set.chk ? renderCheckDone(set) : set.ch ? renderChapterDone(set) : renderDiagDone(set.d, all);
+  }
   const q = RUN.list[RUN.i];
   if (!RUN.order) RUN.order = shuffle([0, 1, 2, 3]);
   const o = OBJ[q.obj];
   const fb = RUN.phase === "fb";
-  const a = fb ? S.ans[q.id] : null;
   app.innerHTML = `<div class="qhead"><a href="${set.back}">${set.backLbl}</a><span>${set.label} · ${RUN.i + 1} of ${RUN.list.length}</span></div>
   <div class="bar" style="margin-bottom:12px"><i style="width:${pct(RUN.i / RUN.list.length)}"></i></div>
+  ${RUN.resumed ? `<p class="small muted">Picked up where you left off. <button class="lnk" id="over">Start over</button></p>` : ""}
   <div class="card">
-    <div class="dom">${o.id} ${esc(o.title)}</div>
+    <div class="dom">${set.drill && !fb ? "Topic shown after you answer" : `${o.id} ${esc(o.title)}`}</div>
     <div class="stem">${esc(q.q)}</div>
     <div class="opts">${RUN.order.map(ix => {
       let cls = "opt";
@@ -415,23 +464,43 @@ function renderDiag(n) {
     }).join("")}</div>
     ${!fb ? `<div class="conf ${RUN.pick == null ? "hide" : ""}"><div class="lbl">How sure are you?</div><div class="row">
         <button class="btn" data-cf="2">Sure</button><button class="btn" data-cf="1">Think so</button><button class="btn" data-cf="0">Guess</button></div></div>
-      <p class="small" style="margin-top:12px"><a href="#" id="dk">I don't know this one</a></p>` : feedback(q, a)}
+      <p class="small" style="margin:12px 0 0"><button class="lnk" id="dk">I don't know this one</button></p>
+      <p class="small muted keys">Keys: 1 to 4 to answer, then S, T or G for how sure. D for don't know, Enter for next.</p>` : feedback(q, RUN.a)}
   </div>
-  ${fb ? `<div class="row"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
+  ${fb ? `<div class="row nextbar"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
+  const over = $("#over", app); if (over) over.onclick = () => { dropRun(set.key); go(location.hash); };
   if (!fb) {
     $$(".opt", app).forEach(b => b.onclick = () => { RUN.pick = Number(b.dataset.ix); $$(".opt", app).forEach(x => x.classList.toggle("sel", x === b)); $(".conf", app).classList.remove("hide"); });
     $$("[data-cf]", app).forEach(b => b.onclick = () => answer(q, RUN.pick, Number(b.dataset.cf)));
-    $("#dk", app).onclick = e => { e.preventDefault(); answer(q, null, -1); };
-  } else $("#next", app).onclick = () => { RUN.i++; RUN.pick = null; RUN.order = null; RUN.phase = "pick"; renderDiag(d.n); window.scrollTo(0, 0); };
+    $("#dk", app).onclick = () => answer(q, null, -1);
+  } else $("#next", app).onclick = () => {
+    Object.assign(RUN, { i: RUN.i + 1, pick: null, order: null, a: null, phase: "pick", resumed: false });
+    if (RUN.i < RUN.list.length) saveRun();
+    renderDiag(set.key); window.scrollTo(0, 0);
+  };
 }
 function answer(q, pick, cf) {
-  const ok = pick === 0;
-  addEv("ans", q.id, { ok: ok ? 1 : 0, cf, t: pick == null ? "" : String(pick) });
+  const ok = pick === 0, t = pick == null ? "" : String(pick);
+  addEv("ans", q.id, Object.assign({ ok: ok ? 1 : 0, cf, t }, quizSet(RUN.dom).drill ? { v: 1 } : {}));
   if (ok) RUN.right++;
   if (!ok && cf === 2) RUN.blind.push(q.obj);
-  RUN.pick = pick; RUN.phase = "fb";
+  RUN.pick = pick; RUN.phase = "fb"; RUN.a = { ok, cf, pick: t }; RUN.log.push({ id: q.id, ok, cf });
+  saveRun();
   renderDiag(RUN.dom);
 }
+// Laptop keys for any quiz. Enter is left alone on a focused link or button, which already acts on it.
+document.addEventListener("keydown", e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !$(".opts", app)) return;
+  const at = e.target && e.target.closest ? e.target : null;
+  if (at && at.closest("input,textarea,select")) return;
+  const k = e.key.toLowerCase(), cf = { s: "2", t: "1", g: "0" }[k], conf = $(".conf", app);
+  let b = null;
+  if (/^[1-4]$/.test(k)) b = $$(".opt", app)[Number(k) - 1];
+  else if (cf && conf && !conf.classList.contains("hide")) b = $(`[data-cf="${cf}"]`, app);
+  else if (k === "d") b = $("#dk", app);
+  else if (k === "enter" && !(at && at.closest("a,button:not(.opt),summary"))) b = $("#next", app);
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
 function feedback(q, a) {
   const pick = a && a.pick !== "" ? Number(a.pick) : null;
   const ok = a && a.ok;
@@ -452,7 +521,8 @@ function renderDiagDone(d, all) {
   <div class="card"><div class="dom">${esc(d.name)}</div><div class="big">${right}<span class="muted" style="font-size:18px"> / ${answered.length} right</span></div>
   ${blind.length ? `<p>Blind spots (sure, but wrong): ${blind.map(q => `<a href="#obj/${q.obj}">${q.obj}</a>`).join(", ")}</p>` : `<p class="muted">No blind spots in this domain.</p>`}
   <ul class="olist">${d.objectives.map(o => objRow(o)).join("")}</ul></div>
-  <div class="row">${next ? `<a class="btn pri" href="#diag/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#results">See results</a>`}<a class="btn" href="#results">Results so far</a><a class="btn" href="#diag/${d.n}/retake">Retake this domain</a></div>`;
+  <div class="row">${next ? `<a class="btn pri" href="#diag/${next.n}">Next: Domain ${next.n}</a>` : `<a class="btn pri" href="#results">See results</a>`}<a class="btn" href="#results">Results so far</a><button class="btn" id="again">Retake this domain</button></div>`;
+  $("#again", app).onclick = () => go(`#diag/${d.n}/retake`);
 }
 
 function renderCheckDone(set) {
@@ -470,7 +540,8 @@ function renderCheckDone(set) {
   <div class="card ${pass ? "" : "hl"}"><div class="dom">${esc(o.title)}</div><div class="big">${right}<span class="muted" style="font-size:18px"> / ${all.length} right</span></div>
   ${note}${blind.length ? `<p class="small">Sure but wrong on ${blind.length} item${blind.length > 1 ? "s" : ""}: read those explanations twice.</p>` : ""}
   <details><summary class="small">Review the ${all.length} items</summary>${all.map(q => { const a = S.ans[q.id]; return `<p class="stem" style="font-size:16px;margin-top:12px">${esc(q.q)}</p><p><b>Answer:</b> ${esc(q.c[0])}</p>${a ? feedback(q, a) : ""}`; }).join("")}</details></div>
-  <div class="row"><a class="btn pri" href="#obj/${id}">Back to objective ${id}</a><a class="btn" href="#check/${id}">Retake the check</a><a class="btn" href="#session">Today's session</a></div>`;
+  <div class="row"><a class="btn pri" href="#obj/${id}">Back to objective ${id}</a><button class="btn" id="again">Retake the check</button><a class="btn" href="#session">Today's session</a></div>`;
+  $("#again", app).onclick = () => go("#check/" + id);
 }
 
 function renderChapterDone(set) {
@@ -486,6 +557,185 @@ function renderChapterDone(set) {
   <div class="row">${S.ch[c.n] === 1 ? "" : `<button class="btn pri" id="heard">Mark chapter listened</button>`}<a class="btn" href="#listen">Back to Listen</a><button class="btn" id="again">Quiz again</button></div>`;
   const heard = $("#heard", app); if (heard) heard.onclick = () => { addEv("ch", String(c.n), { v: 1 }); location.hash = "#listen"; };
   $("#again", app).onclick = () => { renderDiag("ch" + c.n); window.scrollTo(0, 0); };
+}
+
+/* ---------- Drills: my misses, mixed set ---------- */
+const missList = () => Object.keys(S.miss).filter(id => QUESTION[id] && QUESTION[id].set !== "mock");
+// Oldest misses first, and anything already replayed today goes to the back.
+function missItems() {
+  const today = dayKey(), late = id => (dayKey(S.seen[id]) === today ? 1 : 0);
+  return missList().sort((a, b) => late(a) - late(b) || S.miss[a].at - S.miss[b].at).slice(0, DRILL_N).map(id => QUESTION[id]);
+}
+const studied = () => OBJS.filter(o => S.st[o.id] === 1);
+// Only questions already met once, so a drill never uses up a fresh diagnostic or check item.
+const mixedFor = id => PRACTICE.filter(q => q.obj === id && S.seen[q.id]);
+const mixedReady = () => studied().filter(o => mixedFor(o.id).length);
+function mixedItems() {
+  const groups = shuffle(mixedReady()).map(o => shuffle(mixedFor(o.id)).sort((a, b) => S.seen[a.id] - S.seen[b.id]));
+  if (groups.length < 2) return [];
+  const out = [];
+  for (let r = 0; out.length < DRILL_N && groups.some(g => g[r]); r++) for (const g of groups) if (g[r] && out.length < DRILL_N) out.push(g[r]);
+  return out;
+}
+function mixedLock() {
+  const st = studied();
+  if (mixedReady().length >= 2) return "";
+  const thin = st.find(o => !mixedFor(o.id).length);
+  if (st.length >= 2 && thin) return `Take the check on <a href="#check/${thin.id}">${thin.id}</a> first, so there are questions to mix.`;
+  const nx = (queue()[0] || {}).o;
+  return `Unlocks at two Studied objectives (${Math.min(st.length, 2)} of 2).${nx ? ` Next: <a href="#obj/${nx.id}">${nx.id} ${esc(nx.title)}</a>, then tap Mark studied.` : ""}`;
+}
+function renderDrillDone(set) {
+  const log = RUN.log, n = log.length, right = log.filter(x => x.ok).length, miss = set.key === "miss";
+  const cleared = log.filter(x => !S.miss[x.id]).length, left = missList().length;
+  RUN = null;
+  app.innerHTML = `<h1>${set.label}: ${right === n ? "all right ✓" : "done"}</h1>
+  <div class="card"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${n} right</span></div>
+  ${miss ? `<p>${cleared ? `<b>${cleared} cleared ✓</b> ` : ""}${left ? `${left} still on your list. An item clears when you get it right, without guessing, on a later day than the miss.` : "Your list is empty."}</p>` : `<p class="small muted">Anything missed or guessed here is now on your misses list. Placement and checks did not change.</p>`}
+  <ul class="olist">${log.map(x => { const o = OBJ[QUESTION[x.id].obj]; return `<li><a href="#obj/${o.id}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "✗ Missed"}</span><span class="t">${o.id} ${esc(o.title)}</span><span class="small muted">${CF_LBL[x.cf]}</span></a></li>`; }).join("")}</ul></div>
+  <div class="row">${!miss || left ? `<button class="btn pri" id="again">${miss ? "Replay my misses" : "Another mixed set"}</button>` : ""}<a class="btn" href="#drills">All drills</a><a class="btn" href="#home">Today</a></div>`;
+  const again = $("#again", app); if (again) again.onclick = () => go(set.hash);
+}
+function drillRows() {
+  const m = missList().length, lock = mixedLock(), sq = seqNext();
+  return `<ul class="drills">
+    <li><div class="grow"><b>Drill my misses</b><div class="small muted">${m ? `${m} question${m > 1 ? "s" : ""} you missed or guessed` : "Nothing missed or guessed right now"}</div></div>${m ? `<a class="btn pri" href="#misses">Start</a>` : ""}</li>
+    ${sq ? `<li><div class="grow"><b>Sequence: ${esc(sq.seq.title)}</b><div class="small muted">Tap ${sq.seq.steps.length} steps in order · ${SEQ_MODE[sq.mode]}</div></div><a class="btn ${m ? "" : "pri"}" href="#seq/${sq.seq.id}/${sq.mode}">Start</a></li>` : ""}
+    <li><div class="grow"><b>Mixed set</b><div class="small muted">${lock || "Up to ten questions from what you have studied, topic hidden"}</div></div>${lock ? "" : `<a class="btn" href="#mixed">Start</a>`}</li></ul>`;
+}
+const drillsCard = () => `<div class="card"><div class="spread"><h2 style="margin:0">Quick drills</h2><a class="small" href="#drills">All drills</a></div>${drillRows()}</div>`;
+function renderDrills() {
+  app.innerHTML = `<h1>Drills</h1><p class="muted small">A few minutes each. Answers here never change your placement or your checks.</p>
+  <div class="card">${drillRows()}</div>
+  <div class="card"><h2 style="margin-top:0">Sequences</h2><p class="small muted">Processes whose order the exam expects you to know. Learn shows the order, Guided gives a clue for each step, From memory gives nothing.</p>
+  ${SEQS.map(q => `<div class="obj"><div class="t">${esc(q.title)} <a class="small" href="#obj/${q.obj}">${q.obj}</a></div>
+    <div class="modes">${MODES.map(m => { const b = seqBest(q.id, m); return `<a class="btn ${seqLevel(q.id) === m ? "pri" : ""}" href="#seq/${q.id}/${m}"><span>${SEQ_MODE[m]}<small>${b.clean != null ? `✓ clean in ${fmtSec(b.clean)}` : b.runs ? `${b.runs} run${b.runs > 1 ? "s" : ""}` : "not done yet"}</small></span></a>`; }).join("")}</div></div>`).join("")}</div>`;
+}
+
+/* ---------- Sequence drills ---------- */
+// The run logic has no DOM in it, so tests can play a run directly.
+const SEQS = typeof SEQUENCES !== "undefined" ? SEQUENCES : [];
+const SEQ = Object.fromEntries(SEQS.map(q => [q.id, q]));
+const SEQ_MODE = { learn: "Learn", guided: "Guided", memory: "From memory" }, MODES = Object.keys(SEQ_MODE);
+const fmtSec = t => { const n = Math.round(t); return n < 60 ? n + " s" : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+function seqNew(seq, mode) {
+  const ix = seq.steps.map((_, i) => i);
+  let order = shuffle(ix);
+  while (order.every((x, i) => x === i)) order = shuffle(ix);
+  return { id: seq.id, mode, order, i: 0, n: ix.length, miss: ix.map(() => 0), hints: 0, t: 0, done: false };
+}
+function seqTap(run, ix) {
+  if (run.done || ix < run.i) return "none";
+  if (ix !== run.i) { run.miss[run.i]++; return "miss"; }
+  run.i++; run.done = run.i === run.n;
+  return "ok";
+}
+function seqSummary(run) {
+  const bad = run.miss.filter(Boolean).length;
+  return { id: run.id, mode: run.mode, t: Math.round(run.t * 10) / 10, miss: run.miss.reduce((a, b) => a + b, 0), hints: run.hints, acc: (run.n - bad) / run.n, clean: !bad && !run.hints };
+}
+const seqAll = () => { const l = lsGet(SEQ_KEY, []); return Array.isArray(l) ? l : []; };
+const seqRuns = (id, mode) => seqAll().filter(r => r.id === id && (!mode || r.mode === mode));
+function seqBest(id, mode) { const l = seqRuns(id, mode), c = l.filter(r => r.clean).map(r => r.t); return { runs: l.length, clean: c.length ? Math.min(...c) : null }; }
+// The level to try next: Learn once, then Guided until a clean run, then From memory.
+function seqLevel(id) {
+  if (!seqRuns(id).length) return "learn";
+  return seqBest(id, "guided").clean == null && seqBest(id, "memory").clean == null ? "guided" : "memory";
+}
+// The sequence to offer: the first one not yet clean from memory, else the one run longest ago.
+function seqNext() {
+  const lastAt = q => Math.max(...seqRuns(q.id).map(r => r.at));
+  const seq = SEQS.find(q => seqBest(q.id, "memory").clean == null) || SEQS.slice().sort((a, b) => lastAt(a) - lastAt(b))[0];
+  return seq ? { seq, mode: seqLevel(seq.id) } : null;
+}
+let seqTimer = 0;
+function renderSeq(seq, mode) {
+  if (!SEQ_MODE[mode]) mode = seqLevel(seq.id);
+  const run = seqNew(seq, mode), N = seq.steps;
+  const ask = { learn: "Tap the steps in the order shown.", guided: "Read the clue, then tap the step it describes.", memory: "Tap the steps in order." }[mode];
+  app.innerHTML = `<div class="qhead"><a href="#drills">Drills</a><span>${SEQ_MODE[mode]} · <span id="sqT">0 s</span></span></div>
+  <h1>${esc(seq.title)}</h1>
+  <div class="seqfb" id="sqFb" role="status">${ask}</div>
+  <div class="seq"><ol class="slots">${N.map(x => `<li><span class="no"></span><div class="grow"><b class="nm">${mode === "learn" ? esc(x.s) : ""}</b>${mode === "memory" ? "" : `<div class="clue">${esc(x.d)}</div>`}</div></li>`).join("")}</ol>
+  <div class="tray"><div class="tiles">${run.order.map(ix => `<button class="tile" data-ix="${ix}">${esc(N[ix].s)}</button>`).join("")}</div>
+  <div class="row" style="margin-top:10px"><button class="btn sm" id="sqHint">Hint</button><button class="btn sm" id="sqOver">Restart</button></div></div></div>
+  <div id="sqEnd"></div>`;
+  const slots = $$(".slots li", app), tiles = $$(".tile", app), fb = $("#sqFb", app);
+  const say = (cls, msg) => { fb.className = "seqfb " + cls; fb.textContent = msg; };
+  const flash = (el, cls) => {
+    el.classList.remove("ok", "bad"); void el.offsetWidth; el.classList.add(cls);
+    if (cls === "bad") { clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove("bad"), 900); }
+  };
+  const mark = () => slots.forEach((li, i) => { li.classList.toggle("cur", i === run.i); li.classList.toggle("done", i < run.i); });
+  // On a phone the tiles are pinned at the bottom: keep the current step, and the one after it, above them.
+  const tray = $(".tray", app), top = $("header").offsetHeight;
+  fb.style.top = top + "px";
+  const keepInView = () => {
+    const cur = slots[run.i]; if (!cur) return;
+    const from = fb.getBoundingClientRect().bottom, to = getComputedStyle(tray).bottom === "0px" ? tray.getBoundingClientRect().top : innerHeight;
+    const r = cur.getBoundingClientRect(), after = (slots[run.i + 1] || cur).getBoundingClientRect();
+    if (r.top >= from && after.bottom <= to) return;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollBy({ top: r.top - top - fb.offsetHeight - (to - from) / 4, behavior: calm ? "auto" : "smooth" });
+  };
+  mark();
+  let last = Date.now();
+  clearInterval(seqTimer);
+  seqTimer = setInterval(() => {
+    const now = Date.now(), el = $("#sqT", app);
+    if (!document.hidden) run.t += Math.min(now - last, 1000) / 1000;
+    last = now;
+    if (el) el.textContent = fmtSec(run.t);
+  }, 250);
+  tiles.forEach(b => b.onclick = () => {
+    const ix = Number(b.dataset.ix), at = run.i, res = seqTap(run, ix);
+    if (res === "none") return;
+    if (res === "miss") {
+      flash(b, "bad"); flash(slots[at], "bad");
+      say("bad", `✗ ${N[ix].s} comes later. ${mode === "memory" ? `What is step ${at + 1}?` : `Look at step ${at + 1} again.`}`);
+      return;
+    }
+    tiles.forEach(t => t.classList.remove("hint"));
+    b.classList.add("used"); b.disabled = true;
+    $(".nm", slots[at]).textContent = N[at].s;
+    flash(slots[at], "ok");
+    say("ok", `✓ Step ${at + 1}: ${N[at].s}`);
+    mark();
+    if (run.done) renderSeqDone(seq, run); else keepInView();
+  });
+  $("#sqHint", app).onclick = () => { run.hints++; tiles.find(t => Number(t.dataset.ix) === run.i).classList.add("hint"); say("", `Hint: step ${run.i + 1} is outlined.`); };
+  $("#sqOver", app).onclick = () => renderSeq(seq, mode);
+}
+function renderSeqDone(seq, run) {
+  clearInterval(seqTimer);
+  const s = seqSummary(run), before = seqBest(seq.id, run.mode).clean, pb = s.clean && before != null && s.t < before;
+  lsSet(SEQ_KEY, seqAll().concat(Object.assign({ at: Date.now() }, s)).slice(-500));
+  const next = seqLevel(seq.id), up = MODES.indexOf(next) > MODES.indexOf(run.mode);
+  const bad = seq.steps.filter((_, i) => run.miss[i]), many = (n, one, more) => `<div><b>${n}</b><span>${n === 1 ? one : more}</span></div>`;
+  $(".tray", app).classList.add("hide");
+  $("#sqFb", app).className = "seqfb " + (s.clean ? "ok" : "");
+  $("#sqFb", app).textContent = s.clean ? `✓ Clean run${pb ? ", personal best" : ""}` : "All steps placed";
+  $("#sqEnd", app).innerHTML = `<div class="card ${s.clean ? "hl" : ""}"><div class="stats"><div><b>${fmtSec(s.t)}</b><span>time</span></div><div><b>${pct(s.acc)}</b><span>right first time</span></div>${many(s.miss, "miss", "misses")}${many(s.hints, "hint", "hints")}</div>
+    ${bad.length ? `<p><b>Work on:</b> ${bad.map(x => esc(x.s)).join(", ")}</p>` : ""}
+    <p class="small muted">${esc(seq.note)} <a href="${SOURCES[seq.src].u}" target="_blank" rel="noopener">Source</a></p></div>
+    <div class="row nextbar">${up ? `<a class="btn pri" href="#seq/${seq.id}/${next}">Next: ${SEQ_MODE[next]}</a>` : ""}<button class="btn ${up ? "" : "pri"}" id="sqAgain">Again</button><a class="btn" href="#drills">All drills</a></div>`;
+  $("#sqAgain", app).onclick = () => { renderSeq(seq, run.mode); window.scrollTo(0, 0); };
+  $("#sqEnd", app).scrollIntoView({ block: "nearest" });
+}
+
+/* ---------- Pick up where you left off ---------- */
+function lessonPlaces() {
+  const m = lsGet(LEARN_KEY, {}), out = {};
+  for (const id in m) if (DEEP[id] && m[id] && m[id].s > 0 && m[id].s < DEEP[id].length - 1 && Date.now() - m[id].at < LESSON_KEEP) out[id] = m[id];
+  return out;
+}
+function savePlace(id, s) { const m = lessonPlaces(); m[id] = { s, at: Date.now() }; lsSet(LEARN_KEY, m); }
+function resumeCard() {
+  const rows = [], v = lsGet(RUN_KEY, null), run = v && savedRun(v.dom, v.fresh);
+  if (run) rows.push({ ttl: quizSet(run.dom).label, sub: `Question ${run.i + 1} of ${run.list.length}`, href: run.fresh });
+  const m = lessonPlaces(), id = Object.keys(m).filter(id => S.st[id] !== 1).sort((a, b) => m[b].at - m[a].at)[0];
+  if (id) rows.push({ ttl: `Lesson ${id} ${OBJ[id].title}`, sub: `Slide ${m[id].s + 1} of ${DEEP[id].length}`, href: "#obj/" + id });
+  return rows.length ? `<div class="card hl"><div class="dom">Pick up where you left off</div><ul class="drills">${rows.map(x => `<li><div class="grow"><b>${esc(x.ttl)}</b><div class="small muted">${x.sub}</div></div><a class="btn pri" href="${esc(x.href)}">Resume</a></li>`).join("")}</ul></div>` : "";
 }
 
 /* ---------- Listen (audiobook) ---------- */
@@ -565,10 +815,12 @@ function renderLearn(id) {
   const box = $("#learn", app); if (!box) return;
   const R = REFRESH[id], D = DEEP[id];
   if (!R && !D) { box.innerHTML = `<div class="card"><h2 style="margin-top:0">Lesson</h2><p class="small muted">The refresher for this objective is not written yet. Use the topics below and the sources at the bottom.</p></div>`; return; }
-  if (LEARN.id !== id) LEARN = { id, tier: chooseTier(id), slide: 0 };
+  const place0 = () => (lessonPlaces()[id] || { s: 0 }).s;
+  if (LEARN.id !== id) LEARN = { id, tier: place0() ? "deep" : chooseTier(id), slide: place0() };
   if (LEARN.tier === "deep" && !D) LEARN.tier = "refresher";
   if (LEARN.tier === "refresher" && !R) LEARN.tier = "deep";
   const tabs = `<div class="row">${R ? `<button class="btn sm ${LEARN.tier === "refresher" ? "on" : ""}" data-tier="refresher">Refresher</button>` : ""}${D ? `<button class="btn sm ${LEARN.tier === "deep" ? "on" : ""}" data-tier="deep">Deep lesson (${D.length} slides)</button>` : ""}</div>`;
+  const recall = lsGet(RECALL_KEY, false) === true;
   let body;
   if (LEARN.tier === "deep") {
     const n = D.length, i = Math.min(LEARN.slide, n - 1), sl = D[i];
@@ -580,13 +832,26 @@ function renderLearn(id) {
     body = `<h3 style="font-size:16px">Key points</h3><ul class="pts">${R.key.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
       <div class="gapnote"><b>The ISC2 lens.</b> ${esc(R.lens)}</div>
       <h3 style="font-size:16px">Traps</h3><ul class="pts">${R.traps.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
-      <h3 style="font-size:16px">Must memorise</h3><ul class="pts memo">${R.memo.map(p => `<li>${esc(p)}</li>`).join("")}</ul>`;
+      <div class="spread" style="margin-top:14px"><h3 style="font-size:16px;margin:0">Must memorise</h3><button class="btn sm ${recall ? "on" : ""}" id="recall" aria-pressed="${recall}">Recall mode: ${recall ? "on" : "off"}</button></div>
+      ${recall ? `<p class="small muted">Say the rest of each line, then tap it to check.</p>` : ""}
+      <ul class="pts memo">${R.memo.map((p, i) => recall ? `<li class="cov"><button class="cover" data-memo="${i}"><b>${esc(memoCue(p))}</b><span>tap to show</span></button></li>` : `<li>${esc(p)}</li>`).join("")}</ul>
+      ${recall ? `<button class="btn sm" id="coverAll">Cover them again</button>` : ""}`;
   }
   box.innerHTML = `<div class="card"><div class="spread"><h2 style="margin:0">${LEARN.tier === "deep" ? "Deep lesson" : "Refresher"}</h2>${R && D ? tabs : ""}</div>${body}</div>`;
-  $$("[data-tier]", box).forEach(b => b.onclick = () => { LEARN.tier = b.dataset.tier; LEARN.slide = 0; renderLearn(id); });
+  $$("[data-tier]", box).forEach(b => b.onclick = () => { LEARN.tier = b.dataset.tier; LEARN.slide = place0(); renderLearn(id); });
+  const rc = $("#recall", box), ca = $("#coverAll", box);
+  if (rc) rc.onclick = () => { lsSet(RECALL_KEY, !recall); renderLearn(id); };
+  if (ca) ca.onclick = () => renderLearn(id);
+  $$(".cover", box).forEach(b => b.onclick = () => { const li = b.parentNode; li.className = ""; li.textContent = R.memo[Number(b.dataset.memo)]; });
   const pv = $("#sPrev", box), nx = $("#sNext", box);
-  if (pv) pv.onclick = () => { LEARN.slide = Math.max(0, LEARN.slide - 1); renderLearn(id); };
-  if (nx) nx.onclick = () => { LEARN.slide++; renderLearn(id); };
+  if (pv) pv.onclick = () => { LEARN.slide = Math.max(0, LEARN.slide - 1); savePlace(id, LEARN.slide); renderLearn(id); };
+  if (nx) nx.onclick = () => { LEARN.slide++; savePlace(id, LEARN.slide); renderLearn(id); };
+}
+// What stays visible of a covered line: the term before the colon or equals sign, else its first three words.
+function memoCue(p) {
+  const at = [p.indexOf(": "), p.indexOf(" = ")].filter(i => i > 0).sort((a, b) => a - b)[0];
+  const head = at ? p.slice(0, at) : "";
+  return head && head.split(" ").length <= 6 ? head : p.split(" ").slice(0, 3).join(" ").replace(/[,;:.]$/, "") + "...";
 }
 function checkCard(id, pl) {
   const n = checkFor(id).length;
@@ -599,7 +864,7 @@ function checkCard(id, pl) {
 
 /* ---------- Today's session ---------- */
 const SESS_KEY = "cissp.session.v1";
-const dayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const dayKey = at => { const d = at ? new Date(at) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
 function planSession(force) {
   let p = lsGet(SESS_KEY, null);
@@ -747,8 +1012,8 @@ function renderSettings() {
   const wipe = $("#wipe", app);
   wipe.onclick = () => {
     if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
-    [EV_KEY, ACK_KEY, SYNC_KEY].forEach(k => localStorage.removeItem(k));
-    EV = []; ACKED = new Set(); SYNC = null; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
+    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY].forEach(k => localStorage.removeItem(k));
+    EV = []; ACKED = new Set(); SYNC = null; RUN = null; LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }
 
@@ -756,7 +1021,7 @@ function renderSettings() {
 derive();
 setSync("local");
 route();
-if (SYNC) pull().then(changed => { flush(); if (changed && ["home", "map", "results", "baseline", "notes"].includes(view)) route(); });
+if (SYNC) pull().then(changed => { flush(); if (changed && ["home", "map", "results", "baseline", "notes", "drills"].includes(view)) route(); });
 
 /* ---------- Offline copy (sw.js) ---------- */
 // Lets the site open with no connection, e.g. on a plane. Progress made offline waits in this

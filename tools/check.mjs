@@ -160,6 +160,31 @@ if (fs.existsSync(path.join(root, "data/sources.js"))) {
   }
 } else if (full) err("data/sources.js", "missing");
 
+// Sequence drills (data/sequences.js): steps in the right order, each with a clue.
+if (fs.existsSync(path.join(root, "data/sequences.js"))) {
+  const seqs = vm.runInContext(fs.readFileSync(path.join(root, "data/sequences.js"), "utf8") + "\n;SEQUENCES;", ctx, { filename: "data/sequences.js" });
+  const ids = new Set();
+  for (const q of seqs) {
+    const w = "SEQUENCES " + q.id;
+    if (!/^[a-z]+$/.test(q.id || "") || ids.has(q.id)) err(w, "id must be unique lowercase letters");
+    ids.add(q.id);
+    if (!objIds.has(q.obj)) err(w, `unknown objective "${q.obj}"`);
+    if (!ctx.SOURCES || !ctx.SOURCES[q.src]) err(w, `unknown source "${q.src}"`);
+    const st = Array.isArray(q.steps) ? q.steps : [];
+    if (st.length < 4 || st.length > 10) err(w, "needs 4 to 10 steps");
+    if (new Set(st.map(x => String(x.s).toLowerCase())).size !== st.length) err(w, "two steps share a name");
+    for (const x of st) {
+      if (!x.s || words(x.s) > 6) err(w, `step "${x.s}" needs a name of 1 to 6 words`);
+      if (!x.d || words(x.d) > 18) err(w, `step "${x.s}" needs a clue of 1 to 18 words`);
+      if (x.d && x.s && x.d.toLowerCase().includes(String(x.s).toLowerCase())) err(w, `the clue for "${x.s}" gives its name away`);
+    }
+    for (const t of [q.title, q.note, ...st.flatMap(x => [x.s, x.d])]) {
+      if (!t) err(w, "missing text");
+      else if (/\u2014|\u2013|\s-\s/.test(t)) err(w, "dash used as a clause separator");
+    }
+  }
+}
+
 if (full) {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const f of files) if (!html.includes(`src="questions/${f}`)) err("index.html", `questions/${f} has no script tag`);

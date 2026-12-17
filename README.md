@@ -2,7 +2,7 @@
 
 A personal CISSP study site: baseline yourself, study the objectives where you are weakest, write each one in your own words, track progress, then drill with quizzes and mock exams. Built on the ISC2 CISSP exam outline effective 15 April 2024. All study content is original; see [docs/CONTENT.md](docs/CONTENT.md). Design: [docs/SPEC.md](docs/SPEC.md).
 
-Plain files, no build step: `index.html`, `styles.css`, `app.js`, `data/outline.js` (domains and objectives), `data/chapters.js` (audiobook chapters mapped to objectives), `questions/*.js`. It also works when `index.html` is opened directly.
+Plain files, no build step: `index.html`, `styles.css`, `app.js`, `data/outline.js` (domains and objectives), `data/chapters.js` (audiobook chapters mapped to objectives), `data/sequences.js` (ordered processes to drill), `questions/*.js`. It also works when `index.html` is opened directly.
 
 ## Sync between phone and computer (once, about 5 minutes)
 
@@ -28,3 +28,10 @@ GitHub Pages from the `main` branch root. Bump the `?v=` numbers on the script a
 node tools/check.mjs --full
 ```
 must report 0 errors before a commit.
+
+## Checking the app
+
+```
+node --test tests/
+```
+replays event logs through the real `app.js`. `tools/uibot.js` clicks through the site in a headless browser; inject it after `app.js` on a page with empty storage and read PASS or FAIL off a screenshot.

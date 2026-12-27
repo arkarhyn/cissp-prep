@@ -991,9 +991,10 @@ function bindCard(c, a) {
     if (a.at === c.ord.length) end(!a.slips); else { saveFive(); drawFive(); }
   });
 }
-// Enter where no options are on screen; the quiz keys above cover the rest.
+// Enter where no options are on screen; the quiz keys above cover the rest. If they took this press and
+// drew the next item, it must not count again here.
 document.addEventListener("keydown", e => {
-  if (view !== "five" || $(".opts", app) || e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || view !== "five" || $(".opts", app) || e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.closest && e.target.closest("a,button")) return;
   const b = $("#show", app) || $("#next", app);
   if (b) { e.preventDefault(); b.click(); }

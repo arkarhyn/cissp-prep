@@ -1,6 +1,6 @@
 // Headless UI test: a student that works the site only through clicks, keys and links.
-// Inject it after app.js (ship-branch shot.ps1 -Inject) on a page opened with empty storage.
-// Writes PASS or FAIL over the page; a screenshot is how to read it.
+// Run it with: node tools/run-bot.mjs. It starts on a page opened with empty storage
+// and writes PASS or FAIL over the page.
 // After the first pass it checks the daily set by reloading the page for real, one stage at a time (STAGES).
 (async function () {
   const log = [], wait = ms => new Promise(r => setTimeout(r, ms));
@@ -210,8 +210,8 @@ const STAGES = [
     need(!has() && !$(".opt") && $("#dk"), "options in the page before the tap"); await tap("#show"); need(c.c.every(x => all().includes(esc(x))) && $("#dk"), "options missing after the tap");
     await tap('.opt[data-ix="1"]'); need($('.opt[data-ix="1"].hit.wrong') && getComputedStyle($(".opt.hit")).animationName === "hitbad" && $(".opt.right") && app.textContent.includes(c.why), "wrong pick feedback"); await tap("#next");
     await tap("#show"); await tap('.opt[data-ix="0"]'); need($(".opt.hit.right") && !$("[data-tag]"), "right pick feedback"); await tap("#next");
-    await tap("#dk"); need(!$("[data-tag]") && EV[EV.length - 1].ok === 0, "don't know before the reveal"); await tap("#next");
-    await press("Enter"); need($$(".opt").length === 4, "Enter did not reveal"); await press("3"); need($$(".opt")[2].classList.contains("hit"), "3 did not pick"); document.activeElement.blur(); await press("Enter"); need(/Done for today/.test(app.textContent), "Enter did not go on");
+    await tap("#dk"); need(!$("[data-tag]") && EV[EV.length - 1].ok === 0, "don't know before the reveal"); document.activeElement.blur();
+    await press("Enter"); need(FIVE.i === 3 && $("#show") && !$(".opt") && !FIVE.st.open, "one Enter went on and also showed the next card's options"); await press("Enter"); need($$(".opt").length === 4, "Enter did not reveal"); await press("3"); need($$(".opt")[2].classList.contains("hit"), "3 did not pick"); document.activeElement.blur(); await press("Enter"); need(/Done for today/.test(app.textContent), "Enter did not go on");
     say("choice card: options only after the tap, flash where tapped, don't know before and after, keys 1 to 4 and Enter"); } },
   { name: "ordered card", seed: () => ({ ev: right(), [FIVE_KEY]: inSet(OR(), CARDS.filter(c => c.ord)[1]) }), run: async () => {
     need($$(".tile").some((t, i) => Number(t.dataset.ix) !== i), "starts solved"); await answerItem(true); need(/Correct/.test(app.textContent) && EV[EV.length - 1].ok === 1 && !$("[data-tag]"), "clean run"); await tap("#next");

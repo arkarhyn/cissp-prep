@@ -81,7 +81,9 @@ Cards beyond 40, a mistake log page, time per question on screen, more sequences
 - Once the day is done, no button on Today is a primary button.
 - If the script ever answers without `api`, the new kinds are held again, because the old script would drop them.
 - "I don't know" on an ordered card shows no tags, even after a wrong tap.
-- A domain's diagnostic still moves on to the next question after a reload, as before, so its tag screen does not come back. Checks, drills, chapter quizzes and the Five do come back.
+- A domain's diagnostic keeps only its current feedback screen over a reload (`cissp.fb.v1`), apart from the half-done quiz, so it never replaces one.
+- After a tag is tapped, focus moves to Next, so Enter goes on.
+- `day` is written on Finish, not on the fifth answer, because an answered item has to come back as it was.
 - The topic is hidden until answered for misses, fillers and cards, and shown for diagnostic questions, as those quizzes do now.
 - Two of the six approved sample cards (7.4, 1.9) were reworded, because a blind reviewer could pass them by matching words. The other four are unchanged.
 - The bot runs through `tools/run-bot.mjs`, since the screenshot tool stops at the first page reload.

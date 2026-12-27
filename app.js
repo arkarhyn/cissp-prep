@@ -39,7 +39,7 @@ const fmtLen = s => { const m = Math.round((typeof s === "number" ? s : secs(s))
 /* ---------- Storage ---------- */
 const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
 // Kept on this device only, never synced: a quiz and a lesson in progress, the Recall toggle, sequence runs.
-const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1", FIVE_KEY = "cissp.five.v1";
+const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1", FIVE_KEY = "cissp.five.v1", SEEN_KEY = "cissp.fb.v1";
 // What the sync script last said it can do, and the ids it refused.
 const API_KEY = "cissp.api.v1", REFUSED_KEY = "cissp.refused.v1";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
@@ -456,6 +456,15 @@ function saveRun() {
   if (!RUN || !keeps(quizSet(RUN.dom)) || (!RUN.i && RUN.phase === "pick")) return;
   lsSet(RUN_KEY, Object.assign({}, RUN, { list: RUN.list.map(q => q.id), at: Date.now() }));
 }
+// A domain's diagnostic skips what is answered, so a reload would jump past the feedback on screen, tags included.
+// That one screen is kept on its own, apart from RUN_KEY, so it never replaces a half-done check.
+function saveFeedback() { lsSet(SEEN_KEY, Object.assign({}, RUN, { list: RUN.list.map(q => q.id), at: Date.now() })); }
+function savedFeedback(key, hash) {
+  const v = lsGet(SEEN_KEY, null);
+  if (!v || v.dom !== key || v.fresh !== hash || v.phase !== "fb" || !(Date.now() - v.at < RUN_KEEP) || !v.list.every(id => QUESTION[id]) || !EV.some(e => e.id === v.a.id)) return null;
+  // Later questions may have been answered in the Five or on another device since.
+  return Object.assign({}, v, { list: v.list.filter((id, i) => i <= v.i || v.retake || !S.ans[id]).map(id => QUESTION[id]) });
+}
 function dropRun(key) { const v = lsGet(RUN_KEY, null); if (v && v.dom === key) localStorage.removeItem(RUN_KEY); }
 function savedRun(key, hash) {
   const v = lsGet(RUN_KEY, null);
@@ -474,7 +483,7 @@ function renderDiag(n) {
   if (!set.drill && !all.length) { app.innerHTML = `<h1>${set.label} questions</h1><div class="card"><p>These questions are not written yet.</p><a class="btn" href="${set.back}">Back</a></div>`; return; }
   const retake = !!set.drill || !!set.ch || !!set.chk || location.hash.endsWith("/retake");
   if (!RUN || RUN.dom !== set.key || RUN.retake !== retake || (set.chk && RUN.fresh !== location.hash)) {
-    RUN = keeps(set) ? savedRun(set.key, location.hash) : null;
+    RUN = keeps(set) ? savedRun(set.key, location.hash) : savedFeedback(set.key, location.hash);
     if (!RUN) {
       const list = set.drill ? set.make() : retake ? all : all.filter(q => !S.ans[q.id]);
       if (set.drill && !list.length) return renderDrills();
@@ -499,6 +508,7 @@ function renderDiag(n) {
   bindQuiz(q, RUN, (pick, cf) => answer(q, pick, cf));
   if (fb) $("#next", app).onclick = () => {
     Object.assign(RUN, { i: RUN.i + 1, pick: null, order: null, a: null, phase: "pick", resumed: false, shown: Date.now(), picked: 0 });
+    if (!keeps(set)) localStorage.removeItem(SEEN_KEY);
     if (RUN.i < RUN.list.length) saveRun();
     renderDiag(set.key); window.scrollTo(0, 0);
   };
@@ -540,7 +550,7 @@ function answer(q, pick, cf) {
   if (ok) RUN.right++;
   if (!ok && cf === 2) RUN.blind.push(q.obj);
   RUN.log.push({ id: q.id, ok, cf });
-  saveRun();
+  if (keeps(quizSet(RUN.dom))) saveRun(); else saveFeedback();
   renderDiag(RUN.dom);
 }
 // After a wrong pick: what happened? One tap, optional, and another tap replaces it.
@@ -555,6 +565,7 @@ function bindWhy(item, id) {
   $$("[data-tag]", app).forEach(b => b.onclick = () => {
     saveWhy(item, id, Number(b.dataset.tag));
     $$("[data-tag]", app).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    const n = $("#next", app); if (n && n.focus) n.focus({ preventScroll: true }); // so Enter goes on
   });
 }
 // Laptop keys for any quiz. Enter is left alone on a focused link or button, which already acts on it.
@@ -896,7 +907,7 @@ document.addEventListener("visibilitychange", () => {
   dayShown = dayKey();
   if (view === "home" || (view === "five" && !FIVE)) { launch(); if (SYNC) pull().then(afterPull); }
 });
-function goFive() { ENDED = null; if (!FIVE) FIVE = loadFive(); if (!FIVE) newFive(); go(FIVE ? "#five" : "#home"); }
+function goFive() { ENDED = null; if (!FIVE) FIVE = loadFive(); if (FIVE && fiveMoot(FIVE)) dropFive(); if (!FIVE) newFive(); go(FIVE ? "#five" : "#home"); }
 function renderFive() {
   RUN = null;
   if (!FIVE && ENDED && ENDED.on === dayKey()) return fiveEnd();
@@ -1276,7 +1287,7 @@ function renderSettings() {
   const wipe = $("#wipe", app);
   wipe.onclick = () => {
     if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
-    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, API_KEY, REFUSED_KEY].forEach(k => localStorage.removeItem(k));
+    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY].forEach(k => localStorage.removeItem(k));
     EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }

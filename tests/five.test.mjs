@@ -215,6 +215,28 @@ test("tags: after a wrong pick only; the last tap wins and points at the answer"
   w.launch(); assert.match(w.app.innerHTML, /data-tag="4" aria-pressed="true"/); assert.match(w.app.innerHTML, /data-tag="2" aria-pressed="false"/);
   w.click("#next"); upTo(w, "diag"); if (w.item()) { w.click("#dk"); assert.ok(!w.has("[data-tag]")); }
 });
+test("tags: a domain's diagnostic comes back to the same feedback after a reload, then goes on; retake too", () => {
+  const run = { keep: "me" };
+  for (const h of ["#diag/1", "#diag/1/retake"]) {
+    const w = world([ans(DIAG[0], 1, 2)], { store: { "cissp.run.v1": run } }).launch(h);
+    w.click('.opt[data-ix="1"]').click('[data-cf="2"]').click('[data-tag="3"]'); const n = w.events.length, text = w.text();
+    w.launch(h); assert.equal(w.text(), text); assert.match(w.app.innerHTML, /data-tag="3" aria-pressed="true"/); assert.equal(w.events.length, n);
+    w.click("#next"); assert.ok(w.has("[data-cf]")); w.launch(h); assert.ok(!w.has("#next"), "only the feedback screen is kept");
+    assert.deepEqual(w.get("cissp.run.v1"), run);
+  }
+});
+test("tags: every quiz kind offers them after a wrong pick and keeps the choice over a reload", () => {
+  const met = ["1.1", "1.2"].flatMap(id => [...[1, 2, 3, 4, 5].map(j => ans(`chk-${id}-0${j}`, 0, 1)), ev("st", id, { v: 1 })]);
+  for (const h of ["#diag/2", "#diag/2/retake", "#diag/ch1", "#check/1.3", "#check/1.3/testout", "#mixed", "#misses"]) {
+    const w = world(met).launch(h); w.click('.opt[data-ix="1"]').click('[data-cf="1"]'); assert.equal(w.app.querySelectorAll("[data-tag]").length, 4, h);
+    w.click('[data-tag="4"]').launch(h); assert.match(w.app.innerHTML, /data-tag="4" aria-pressed="true"/, h);
+  }
+});
+test("five more works on the first tap after another device finished today", async () => {
+  const s = loadScript(), w = synced([ans(DIAG[0], 1, 2)], s); s.post([ev("day", "2026-12-28", { at: at(28, 8) })]); w.launch();
+  w.go("#home"); await w.wait(); assert.match(w.text(), /Done for today/);
+  w.click("#fiveGo"); assert.equal(w.view(), "five"); assert.equal(w.run("FIVE.extra"), true);
+});
 test("time: every answer carries whole ms from first showing to the pick, across a relaunch and a backup", () => {
   const w = world(allDiag({ [DIAG[0]]: [0, 1], [DIAG[4]]: [0, 1] })).launch();
   while (w.run("!!FIVE")) {

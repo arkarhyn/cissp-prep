@@ -224,6 +224,9 @@ const STAGES = [
     await answerItem(false); await tap("#next"); await answerItem(true); await tap("#next"); need(/Check 1\.1/.test($("h1").textContent) && $("details .fb.bad") && !$("[data-tag]"), "tags in the review list");
     say("tags: check, set and card; one tap replaces the last; kept after a reload; not after a right answer, don't know or in review"); } },
 
+  { name: "tags in a domain's diagnostic", hash: "#diag/1", seed: () => ({ ev: [A("diag-2.1-a", 1)] }), run: async () => { await answerItem(false); await tap('[data-tag="2"]'); need(document.activeElement === $("#next"), "Enter would press the tag again"); fits("tags"); keep(shot()); } },
+  { name: "tag kept in a domain's diagnostic", hash: "#diag/1", run: async () => { same("the diagnostic feedback"); need($('[data-tag="2"].on'), "tag lost"); await tap("#next"); need($("[data-cf]"), "did not go on"); say("a domain's diagnostic keeps its feedback screen and tag after a reload"); } },
+
   { name: "no backlog", seed: () => ({ ev: DIAG.map((q, i) => A(q.id, i % 4 === 1 && i < 120 ? 0 : 1)).concat(CARDS.slice(0, 30).map(c => E("card", c.id, { ok: 1, at: ago(37) })), E("cfg", "exam", { t: dayKey(NOW + 100 * DAY) })) }), run: async () => {
     need(missList().length === 30, "seed: " + missList().length + " misses"); const od = Object.values(S.card).filter(c => c.due <= dayKey(ago(30))).length; need(od === 30, "seed: " + od + " overdue cards");
     noBacklog("the Five"); await goto("#home"); noBacklog("Today"); need(/days to/.test(app.textContent) && /per week/.test(app.textContent) && /Objectives studied/.test(app.textContent), "countdown, pace or studied count gone"); fits("Today");

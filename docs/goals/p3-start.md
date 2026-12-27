@@ -91,4 +91,4 @@ Cards beyond 40, a mistake log page, time per question on screen, more sequences
 ## Status (filled in during the run)
 - A. Sync script: done 2026-12-27, deployed as version 2. Checked live: `api` 2, all existing rows still load, a resend adds nothing, a wrong key is refused.
 - B. Card sample: done 2026-12-27, approved as built (question first, feedback, difficulty). Pattern: branch `card-sample`, route `#cards`. Start the work from that branch; its six cards count toward the 40, and the `#cards` sample page goes once the Five replaces it.
-- Built on branch `p3-five`: criteria 1 to 17, waiting for the final review.
+- Built on branch `p3-five`: criteria 1 to 17 all PASS on 2026-12-27. Three final reviews each found one gap (tags lost on a reload in a domain's diagnostic; one Enter counted twice; a check that could not fail); each was fixed, and a fourth fresh reviewer passed all 17.

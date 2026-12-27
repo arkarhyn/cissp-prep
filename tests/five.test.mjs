@@ -261,6 +261,12 @@ test("time: every answer carries whole ms from first showing to the pick, across
   assert.deepEqual(back.run("EV.filter(e => e.x).map(e => e.x.ms)"), w.events.filter(e => e.x).map(e => e.x.ms));
   for (const h of ["#home", "#drills", "#results", "#obj/1.1", "#settings", "#five"]) assert.ok(!back.go(h).text().includes("5200"));
 });
+test("time: outside the Five each question is timed from its own first showing too", () => {
+  for (const h of ["#diag/2", "#diag/ch1", "#check/1.1"]) {
+    const w = world([]).launch(h);
+    for (const ms of [3000, 4000]) { w.now += ms; w.click('.opt[data-ix="0"]'); w.now += 9000; w.click('[data-cf="2"]'); assert.deepEqual(w.events.at(-1).x, { ms }, h); w.now += 50000; w.click("#next"); }
+  }
+});
 test("backup: Export then Import into an empty device keeps every field", async () => {
   const w = world([ans(DIAG[0], 1, 2)]).launch().finish(false); w.go("#settings");
   w.run("(globalThis.saved = '', download = (name, text) => { saved = text; }, 1)"); w.click("#exp"); const file = w.run("saved");

@@ -73,7 +73,20 @@ Cards beyond 40, a mistake log page, time per question on screen, more sequences
 - Are the cards at the right difficulty?
 
 ## Decision log (filled in during the run)
+- A card answered right before its due date (two devices that had not synced) changes nothing in its schedule.
+- An item is passed over if any newer answer to it arrived since the set was made, not only one from today. This keeps a card answered elsewhere yesterday from showing early.
+- If today is already done on another device but this device's set has answers in it, that set continues.
+- "Five more" reopens at launch only if something in it was answered; otherwise the day stays done.
+- An app left open overnight on Today or the end screen launches again when it is next looked at on a new day.
+- Once the day is done, no button on Today is a primary button.
+- If the script ever answers without `api`, the new kinds are held again, because the old script would drop them.
+- "I don't know" on an ordered card shows no tags, even after a wrong tap.
+- A domain's diagnostic still moves on to the next question after a reload, as before, so its tag screen does not come back. Checks, drills, chapter quizzes and the Five do come back.
+- The topic is hidden until answered for misses, fillers and cards, and shown for diagnostic questions, as those quizzes do now.
+- Two of the six approved sample cards (7.4, 1.9) were reworded, because a blind reviewer could pass them by matching words. The other four are unchanged.
+- The bot runs through `tools/run-bot.mjs`, since the screenshot tool stops at the first page reload.
 
 ## Status (filled in during the run)
 - A. Sync script: done 2026-12-27, deployed as version 2. Checked live: `api` 2, all existing rows still load, a resend adds nothing, a wrong key is refused.
 - B. Card sample: done 2026-12-27, approved as built (question first, feedback, difficulty). Pattern: branch `card-sample`, route `#cards`. Start the work from that branch; its six cards count toward the 40, and the `#cards` sample page goes once the Five replaces it.
+- Built on branch `p3-five`: criteria 1 to 17, waiting for the final review.

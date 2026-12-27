@@ -57,16 +57,17 @@ export class World {
       console, crypto: globalThis.crypto, URL, Date: FakeDate, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, navigator: {}, scrollTo() {}, location,
       history: { replaceState: (_, __, h) => { location.hash = h[0] === "#" ? h : ""; } },
       localStorage: { getItem: k => (w.mem.has(k) ? w.mem.get(k) : null), setItem: (k, v) => w.mem.set(k, String(v)), removeItem: k => w.mem.delete(k) },
-      fetch: async (url, o) => { if (!w.server) throw new Error("offline"); const j = o ? w.server.post(...(b => (w.sent.push(b.events), [b.events, b.key]))(JSON.parse(o.body))) : w.server.get(decodeURIComponent(/key=([^&]*)/.exec(url)[1])); return { json: async () => JSON.parse(JSON.stringify(j)) }; },
+      fetch: async (url, o) => { await new Promise(r => setImmediate(r)); if (!w.server) throw new Error("offline"); const j = o ? w.server.post(...(b => (w.sent.push(b.events), [b.events, b.key]))(JSON.parse(o.body))) : w.server.get(decodeURIComponent(/key=([^&]*)/.exec(url)[1])); return { json: async () => JSON.parse(JSON.stringify(j)) }; },
       document: { ...listen, body: make("body"), createElement: make, visibilityState: "visible", querySelector: s => (s === "#app" ? app : make("x")), querySelectorAll: () => [] }, ...listen
     };
     ctx.window = ctx; this.ctx = vm.createContext(ctx); this.app = app; this.on = on;
     for (const s of scripts) s.runInContext(ctx);
+    this.lastHash = location.hash;
     return this;
   }
   run(code) { const out = vm.runInContext(`JSON.stringify(${code})`, this.ctx); return out === undefined ? undefined : JSON.parse(out); }
   async wait(code) { if (code) await vm.runInContext(code, this.ctx); for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r)); return this; }
-  go(hash) { this.ctx.location.hash = hash; vm.runInContext("route()", this.ctx); return this; }
+  go(hash) { this.ctx.location.hash = this.lastHash = hash; vm.runInContext("route()", this.ctx); return this; }
   text() { return this.app.textContent; }
   has(sel) { return !!this.app.querySelector(sel); }
   click(sel) {

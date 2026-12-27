@@ -71,6 +71,25 @@ Deep slides go further than the refresher: define each term, show how the pieces
 
 Five per objective: `chk-<obj>-01` to `-05`, `set: "check"`. Two lv 1 and three lv 2 (scenario). Each tests a different topic of the objective. The same field rules and limits as diagnostics apply.
 
+## Cards (`content/cards.js`)
+
+Recall cards for the daily set. Exactly 40, at least 3 per domain, at most 2 per objective, at least 5 ordered, none on an objective with a Deep lesson.
+
+```js
+{ id: "card-1.6-01", obj: "1.6", q: "Which governance document can staff choose not to follow?",
+  c: ["Guideline", "Standard", "Baseline", "Procedure"],   // right one first; the app shuffles
+  why: "Guidelines are recommended. Policies, standards, baselines and procedures are mandatory." }
+{ id: "card-6.5-01", obj: "6.5", q: "Tap the stages of the security audit cycle in order, first to last.",
+  ord: ["Plan and scope", "Gather evidence", "Report", "Follow up"], why: "..." }   // 4 to 7 steps, in order
+```
+
+- The question stands alone first, so it must be answerable with no options in sight. Never "Which of these".
+- The answer is taught in the objective's refresher.
+- It cannot be passed by matching words: no word or synonym that points at one option only, and all options of the same kind.
+- One defensible answer, or one undisputed order.
+- Limits: question and `why` 40 words, option 10, step 4. The right option is the longest in at most 40% of cards.
+- `tools/card-rules.mjs` checks what a script can. Two separate reviewers do the rest: one checks facts and the refresher line, one sees only the question and shuffled options.
+
 ## Sequences (`data/sequences.js`)
 
 Only processes with one order that ISC2, NIST or an RFC publishes; name it in `src` and `note`. Four to ten steps, in the right order. `s` is the step's name (6 words max); `d` is the clue shown in Guided, and in Learn before the steps are covered and after a miss (18 words max). A clue must fit its own step and no other, and must not contain the step's name. A separate reviewer checks order and clues against the source.

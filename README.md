@@ -2,7 +2,7 @@
 
 A personal CISSP study site: baseline yourself, study the objectives where you are weakest, write each one in your own words, track progress, then drill with quizzes and mock exams. Built on the ISC2 CISSP exam outline effective 15 April 2024. All study content is original; see [docs/CONTENT.md](docs/CONTENT.md). Design: [docs/SPEC.md](docs/SPEC.md).
 
-Plain files, no build step: `index.html`, `styles.css`, `app.js`, `data/outline.js` (domains and objectives), `data/chapters.js` (audiobook chapters mapped to objectives), `data/sequences.js` (ordered processes to drill), `questions/*.js`. It also works when `index.html` is opened directly.
+Plain files, no build step: `index.html`, `styles.css`, `app.js`, `data/outline.js` (domains and objectives), `data/chapters.js` (audiobook chapters mapped to objectives), `data/sequences.js` (ordered processes to drill), `content/*.js` (lessons and recall cards), `questions/*.js`. Opening the site goes straight to a set of five items; five answers later the day is done. It also works when `index.html` is opened directly.
 
 ## Sync between phone and computer (once, about 5 minutes)
 
@@ -34,4 +34,9 @@ must report 0 errors before a commit.
 ```
 node --test tests/
 ```
-replays event logs through the real `app.js`. `tools/uibot.js` clicks through the site in a headless browser; inject it after `app.js` on a page with empty storage and read PASS or FAIL off a screenshot.
+replays event logs through the real `app.js`, with a movable clock and the real sync script on a stand-in Sheet.
+
+```
+node tools/run-bot.mjs
+```
+clicks through the site (`tools/uibot.js`) in headless Edge or Chrome at laptop and phone size, page reloads included, and prints PASS or FAIL. It never touches a real Sheet.

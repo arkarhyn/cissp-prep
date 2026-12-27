@@ -30,7 +30,14 @@ A personal CISSP study site for one learner who already works in cyber security:
 States: Studied, Explained (note of 40+ characters), Checked (80%+ on the check), Retained (passed a recheck 7+ days after the first pass). Domain bars, exam countdown and weekly pace.
 
 ### 4. Today
-Built: resume card, quick drills, study-next queue and a one-tap 15 to 20 minute session (a due recheck, the next objective by weakness and exam weight, then its check). The plan is kept for the day on the device.
+**The Five (built).** Opening the site, with no address or at `#home`, goes straight to a question: a set of five items at `#five`. After it the day is done.
+- Mix: while the diagnostic is unfinished, 3 of its questions, 1 miss and 1 card. After that, 3 cards and 2 misses. Short pools are filled from the others, then from questions already met in Studied objectives. Never a mock item, never the same item twice.
+- Only a diagnostic question with no answer yet counts toward placement. Misses and fillers are `ans` events with `v: 1`; cards are `card` events. Neither touches placement, Checked or Retained.
+- The end screen says "Done for today" and writes one `day` event. Opening the site again that day shows Today, with "Five more" as an extra. No streaks, due counts or backlog totals anywhere.
+- The set is kept on the device (`cissp.five.v1`) and reopens in the same state. One from an earlier date is dropped at the next launch; its answers still count.
+- Items another device answered since the set was made are passed over. A pull never redraws the item on screen.
+
+Also built: resume card, quick drills, study-next queue and a one-tap 15 to 20 minute session (a due recheck, the next objective by weakness and exam weight, then its check). The plan is kept for the day on the device.
 
 ### 5. Drills (built)
 Ideas carried over from a checklist trainer: feedback where you tapped, a guided and a from-memory mode, and replaying what you miss.
@@ -42,8 +49,12 @@ Ideas carried over from a checklist trainer: feedback where you tapped, a guided
 - **Resume:** a half-done check, drill or chapter quiz (one day) and a Deep lesson's slide (14 days) come back from Today. Kept on the device.
 - **Reach:** Next stays pinned, keys on a laptop, 44 px targets on any touch screen.
 
-### 5b. Review (planned)
-Spaced-repetition flashcards for memorise items; a mistake log where each miss is tagged (didn't know / misread / overthought / technical-vs-manager trap).
+### 5b. Cards and mistake tags (built, first half)
+- **Cards** (`content/cards.js`, 40): the question alone, then four options on request, or steps to tap in order. Scored by the app. They live only inside the Five.
+- **Schedule:** right brings a card back after 3 days, then 7, 16, 35 and every 35. A miss brings it back the next day and starts over at 3. Never shown before its date. A card opens once its objective is Studied, or placed Strong or Rusty.
+- **Mistake tags:** after a wrong pick, four optional buttons (Didn't know, Misread, Overthought, Picked the technical fix), saved as a `why` event that points at the answer. The last tap wins.
+- **Time per answer** is saved quietly as `x.ms` on `ans` and `card` events and shown nowhere.
+- Planned: a mistake log page, once there are tags to read.
 
 ### 6. Quizzes and mocks (planned)
 Quiz by objective, domain, mixed, weak spots, missed before. Item kinds: single best answer, ordering, matching. Mocks: Full (125 items, 3 h), Half (60, 90 min), Domain sprint, sampled by domain weight from the held-out pool.
@@ -53,7 +64,7 @@ Readiness rule: two full mocks on unseen items at 75%+, every domain 70%+ over t
 The learner has the Sybex Official Study Guide, 9th edition, on Audible (written for the 2021 outline). `data/chapters.js` maps its 21 chapters to the 2024 objectives, with running times, and lists the topics the 2024 outline added (GAPS). The Listen page orders unheard chapters by the exam weight they cover times weakness, with a Listened tick and a "Quiz me" check on the chapter's objectives that updates placement. Objective pages show their chapters and flag 2024 topics the book may not cover. Listening does not count toward objective progress; only active study does.
 
 ### 8. Sync (built)
-Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device.
+Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device. `card`, `why` and `day` events wait on the device until the script reports `api` 2. Events the script refuses stay on the device, do not block the rest, and are tried again once per launch.
 
 ## Build phases
 | Phase | Scope | State |
@@ -62,7 +73,8 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P1 | Baseline: self-rate, 124 diagnostic items, placement, heat map, tracker, notes | Built |
 | P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Built (Deep tier: weakest objectives so far) |
 | P2b | Drills, Recall mode, resume, sequences (first three) | Built |
-| P3 | Flashcards (scored recall), mistake log with reasons, time per question. Needs Code.gs updated and redeployed first: it drops event kinds it does not know | |
+| P3a | The Five, 40 scheduled cards, mistake tags, time per answer | Built |
+| P3b | Mistake log page and more cards, after the app has been used on 5 separate days | |
 | P4 | Mock pool and engine, readiness gauge | |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |
 | P5 | Outside practice scores, note review | |

@@ -234,3 +234,7 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 }
 @keyframes hitok{0%{background:var(--ok);transform:scale(1.02)}}
 @keyframes hitbad{0%{background:var(--bad)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+/* The Five: full-size targets on every device, not only touch screens */
+.five .btn,.five .lnk,.five .opt,.five .qhead a,.five .olist a{min-height:44px}
+.five .qhead a{display:inline-flex;align-items:center}
+.five .qhead{align-items:center}

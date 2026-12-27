@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { checkCards } from "./card-rules.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const args = process.argv.slice(2);
@@ -159,6 +160,12 @@ if (fs.existsSync(path.join(root, "data/sources.js"))) {
     if (!html2.includes('src="data/sources.js')) err("index.html", "data/sources.js has no script tag");
   }
 } else if (full) err("data/sources.js", "missing");
+
+// Recall cards (content/cards.js). The rules live in card-rules.mjs.
+if (fs.existsSync(path.join(cdir, "cards.js"))) {
+  const cards = vm.runInContext("CARDS", ctx);
+  for (const [w, m] of checkCards(cards, { objIds, domains: O.domains.map(d => String(d.n)), deep: new Set(Object.keys(ctx.DEEP)), full })) err(w, m);
+} else if (full) err("content/cards.js", "missing");
 
 // Sequence drills (data/sequences.js): steps in the right order, each with a clue.
 if (fs.existsSync(path.join(root, "data/sequences.js"))) {

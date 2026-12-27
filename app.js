@@ -39,7 +39,9 @@ const fmtLen = s => { const m = Math.round((typeof s === "number" ? s : secs(s))
 /* ---------- Storage ---------- */
 const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
 // Kept on this device only, never synced: a quiz and a lesson in progress, the Recall toggle, sequence runs.
-const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1";
+const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1", FIVE_KEY = "cissp.five.v1";
+// What the sync script last said it can do, and the ids it refused.
+const API_KEY = "cissp.api.v1", REFUSED_KEY = "cissp.refused.v1";
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("This browser would not save. Export a backup from Settings."); } };
 
@@ -47,12 +49,16 @@ let EV = lsGet(EV_KEY, []);
 if (!Array.isArray(EV)) EV = [];
 let ACKED = new Set(lsGet(ACK_KEY, []));
 let SYNC = lsGet(SYNC_KEY, null);
+let API = Number(lsGet(API_KEY, 0)) || 0;
+let REFUSED = new Set(lsGet(REFUSED_KEY, []));
 const evIds = () => new Set(EV.map(e => e.id));
 const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, b => (b % 36).toString(36)).join(""); };
 
+// The local date, YYYY-MM-DD.
+const dayKey = at => { const d = at ? new Date(at) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {} };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {}, card: {}, why: {}, day: {} };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
@@ -62,6 +68,9 @@ function derive() {
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
       case "ch": S.ch[e.i] = e.v; break;
+      case "card": trackCard(e); break;
+      case "why": S.why[e.t] = { v: e.v, at: e.at }; break;
+      case "day": S.day[e.i] = true; break;
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
     }
   }
@@ -74,6 +83,17 @@ function trackMiss(e) {
   const m = S.miss[e.i];
   if (!e.ok || !(e.cf >= 1)) S.miss[e.i] = { at: e.at, n: (m ? m.n : 0) + 1 };
   else if (m && dayKey(e.at) > dayKey(m.at)) delete S.miss[e.i];
+}
+// A card answered right comes back after 3 days, then 7, 16, 35 and every 35. A miss brings it back the
+// next day and starts over at 3. Days are local dates. A right answer before the due date (two devices
+// that had not synced yet) changes nothing.
+const CARD_STEPS = [3, 7, 16, 35];
+const addDays = (at, n) => { const d = new Date(at); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime()); };
+function trackCard(e) {
+  const c = S.card[e.i] || { lvl: 0, due: "" };
+  if (!e.ok) { c.lvl = 0; c.due = addDays(e.at, 1); }
+  else if (dayKey(e.at) >= c.due) { c.due = addDays(e.at, CARD_STEPS[Math.min(c.lvl, CARD_STEPS.length - 1)]); c.lvl++; }
+  c.at = e.at; S.card[e.i] = c;
 }
 // A check attempt is one run through an objective's items: it ends when all are answered, and a
 // repeated item starts a new one. Derived from the answers alone, so no new sync kind is needed.
@@ -158,7 +178,12 @@ function weightedSplit() {
 
 /* ---------- Sync with the Google Sheet ---------- */
 let flushing = false, flushTimer = 0, syncState = "local", syncMsg = "";
-const pending = () => EV.filter(e => !ACKED.has(e.id));
+// Kinds the first sync script would drop. They wait on the device until the script reports api 2.
+const NEEDS_API2 = new Set(["card", "why", "day"]);
+const held = e => API < 2 && NEEDS_API2.has(e.k);
+const pending = () => EV.filter(e => !ACKED.has(e.id) && !REFUSED.has(e.id) && !held(e));
+function setApi(j) { const v = Number(j.api) || 1; if (v !== API) { API = v; lsSet(API_KEY, API); } }
+let retried = false; // refused events get one more try per launch
 function setSync(s, msg) {
   syncState = s; syncMsg = msg || "";
   const el = $("#sync"); if (!el) return;
@@ -170,19 +195,28 @@ function setSync(s, msg) {
 function scheduleFlush() { setSync(syncState); clearTimeout(flushTimer); flushTimer = setTimeout(flush, 1500); }
 async function flush(opts) {
   if (!SYNC || flushing) return;
-  let p = pending(); if (!p.length) { setSync("ok"); return; }
+  const again = retried ? [] : EV.filter(e => REFUSED.has(e.id) && !ACKED.has(e.id) && !held(e));
+  if (!pending().length && !again.length) { setSync("ok"); return; }
   flushing = true;
-  try {
-    while (p.length) {
-      const batch = p.slice(0, 100);
-      const r = await fetch(SYNC.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: SYNC.key, events: batch }), keepalive: !!(opts && opts.keepalive) && JSON.stringify(batch).length < 60000 });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "rejected");
-      (j.done || []).forEach(id => ACKED.add(id));
-      lsSet(ACK_KEY, Array.from(ACKED));
-      const before = p.length; p = pending();
-      if (p.length >= before) throw new Error("not acknowledged");
+  const lost = new Set(); // sent, but neither saved nor refused by name
+  const send = async batch => {
+    const r = await fetch(SYNC.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: SYNC.key, events: batch }), keepalive: !!(opts && opts.keepalive) && JSON.stringify(batch).length < 60000 });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "rejected");
+    setApi(j);
+    // The script lists a refused event under `done` as well, so `rejected` is read first.
+    const no = new Set(j.rejected || []), yes = new Set(j.done || []);
+    for (const e of batch) {
+      if (no.has(String(e.id).slice(0, 80))) REFUSED.add(e.id);
+      else if (yes.has(e.id)) { ACKED.add(e.id); REFUSED.delete(e.id); }
+      else lost.add(e.id);
     }
+    lsSet(ACK_KEY, Array.from(ACKED)); lsSet(REFUSED_KEY, Array.from(REFUSED));
+  };
+  try {
+    for (let p; (p = pending().filter(e => !lost.has(e.id))).length;) await send(p.slice(0, 100));
+    if (again.length) { retried = true; for (let i = 0; i < again.length; i += 100) await send(again.slice(i, i + 100)); }
+    if (lost.size) throw new Error("not acknowledged");
     setSync("ok", "Synced " + new Date().toLocaleTimeString());
   } catch (e) { setSync("err", "Sync failed: " + e.message + ". Will retry."); }
   finally { flushing = false; }
@@ -193,10 +227,11 @@ async function pull() {
     const r = await fetch(SYNC.url + "?key=" + encodeURIComponent(SYNC.key) + "&t=" + Date.now());
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "rejected");
+    setApi(j);
     const have = evIds(); let added = 0;
     const mine = new Map(EV.map(e => [e.id, e]));
     for (const row of j.rows || []) {
-      const [at, k, i, v, ok, cf, t, id] = row;
+      const [at, k, i, v, ok, cf, t, id, x] = row;
       ACKED.add(id);
       if (have.has(id)) {
         // Before the Item column was text, Sheets stored "1.10" as 1.1. Take the repaired
@@ -210,6 +245,7 @@ async function pull() {
       if (ok !== "" && ok != null) e.ok = Number(ok);
       if (cf !== "" && cf != null) e.cf = Number(cf);
       if (t !== "" && t != null) e.t = String(t);
+      if (x && typeof x === "object") e.x = x;
       EV.push(e); added++;
     }
     lsSet(EV_KEY, EV); lsSet(ACK_KEY, Array.from(ACKED)); derive();
@@ -272,7 +308,7 @@ function route() {
   const [v, a, b] = h.split("/");
   clearInterval(seqTimer);
   view = v || "home";
-  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", five: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -288,7 +324,7 @@ function route() {
     case "mixed": return renderDiag("mix");
     case "misses": return renderDiag("miss");
     case "seq": return SEQ[a] ? renderSeq(SEQ[a], b) : renderDrills();
-    case "cards": return renderCardSample();
+    case "five": return renderFive();
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -314,7 +350,7 @@ function renderHome() {
   const days = daysUntil(S.exam);
   const q = queue();
   const done = OBJS.filter(o => S.st[o.id] === 1).length;
-  let html = `<h1>Today</h1>`;
+  let html = `<h1>Today</h1>` + fiveCard();
   if (!b.rateDone || !b.diagDone) {
     html += `<div class="card hl"><div class="dom">Start here</div><h2 style="margin-top:4px">Baseline: find out where to spend your time</h2>
       <ol class="steps">
@@ -326,7 +362,7 @@ function renderHome() {
       ${b.answered ? ` <a class="btn" href="#results">See results so far</a>` : ""}</div>`;
   }
   html += resumeCard();
-  if (b.rateDone) html += sessionCard();
+  if (EV.length) html += sessionCard();
   html += drillsCard();
   html += `<div class="grid2">
     <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
@@ -338,7 +374,9 @@ function renderHome() {
     <p class="small muted">Ordered by exam weight and weakness. Blind spots come first.</p>
     <ul class="olist">${q.slice(0, 6).map(({ o, pl }) => objRow(o, pl)).join("")}</ul></div>`;
   html += lensCard();
-  app.innerHTML = html;
+  // Once today's five are done, nothing on the page asks for more.
+  app.innerHTML = S.day[dayKey()] ? html.replace(/btn pri\b/g, "btn") : html;
+  const more = $("#fiveGo", app); if (more) more.onclick = goFive;
 }
 function paceLine(days, left) {
   if (days <= 0) return "Exam day has passed. Update the date in Settings.";
@@ -454,40 +492,70 @@ function renderDiag(n) {
   app.innerHTML = `<div class="qhead"><a href="${set.back}">${set.backLbl}</a><span>${set.label} · ${RUN.i + 1} of ${RUN.list.length}</span></div>
   <div class="bar" style="margin-bottom:12px"><i style="width:${pct(RUN.i / RUN.list.length)}"></i></div>
   ${RUN.resumed ? `<p class="small muted">Picked up where you left off. <button class="lnk" id="over">Start over</button></p>` : ""}
-  <div class="card">
-    <div class="dom">${set.drill && !fb ? "Topic shown after you answer" : `${o.id} ${esc(o.title)}`}</div>
-    <div class="stem">${esc(q.q)}</div>
-    <div class="opts">${RUN.order.map(ix => {
-      let cls = "opt";
-      if (fb) { if (ix === 0) cls += " right"; else if (RUN.pick === ix) cls += " wrong"; }
-      else if (RUN.pick === ix) cls += " sel";
-      return `<button class="${cls}" data-ix="${ix}" ${fb ? "disabled" : ""}>${esc(q.c[ix])}</button>`;
-    }).join("")}</div>
-    ${!fb ? `<div class="conf ${RUN.pick == null ? "hide" : ""}"><div class="lbl">How sure are you?</div><div class="row">
-        <button class="btn" data-cf="2">Sure</button><button class="btn" data-cf="1">Think so</button><button class="btn" data-cf="0">Guess</button></div></div>
-      <p class="small" style="margin:12px 0 0"><button class="lnk" id="dk">I don't know this one</button></p>
-      <p class="small muted keys">Keys: 1 to 4 to answer, then S, T or G for how sure. D for don't know, Enter for next.</p>` : feedback(q, RUN.a)}
-  </div>
+  ${quizCard(q, RUN, !!set.drill)}
   ${fb ? `<div class="row nextbar"><button class="btn pri" id="next">${RUN.i + 1 < RUN.list.length ? "Next question" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open objective ${o.id}</a></div>` : ""}`;
   const over = $("#over", app); if (over) over.onclick = () => { dropRun(set.key); go(location.hash); };
-  if (!fb) {
-    $$(".opt", app).forEach(b => b.onclick = () => { RUN.pick = Number(b.dataset.ix); $$(".opt", app).forEach(x => x.classList.toggle("sel", x === b)); $(".conf", app).classList.remove("hide"); });
-    $$("[data-cf]", app).forEach(b => b.onclick = () => answer(q, RUN.pick, Number(b.dataset.cf)));
-    $("#dk", app).onclick = () => answer(q, null, -1);
-  } else $("#next", app).onclick = () => {
-    Object.assign(RUN, { i: RUN.i + 1, pick: null, order: null, a: null, phase: "pick", resumed: false });
+  if (!RUN.shown) RUN.shown = Date.now();
+  bindQuiz(q, RUN, (pick, cf) => answer(q, pick, cf));
+  if (fb) $("#next", app).onclick = () => {
+    Object.assign(RUN, { i: RUN.i + 1, pick: null, order: null, a: null, phase: "pick", resumed: false, shown: Date.now(), picked: 0 });
     if (RUN.i < RUN.list.length) saveRun();
     renderDiag(set.key); window.scrollTo(0, 0);
   };
 }
-function answer(q, pick, cf) {
+// One question: the options, then how sure, or the feedback. `r` holds the state: order, pick, phase, a.
+function quizCard(q, r, hideTopic) {
+  const o = OBJ[q.obj], fb = r.phase === "fb";
+  return `<div class="card">
+    <div class="dom">${hideTopic && !fb ? "Topic shown after you answer" : `${o.id} ${esc(o.title)}`}</div>
+    <div class="stem">${esc(q.q)}</div>
+    <div class="opts">${r.order.map(ix => {
+      let cls = "opt";
+      if (fb) { if (ix === 0) cls += " right"; else if (r.pick === ix) cls += " wrong"; }
+      else if (r.pick === ix) cls += " sel";
+      return `<button class="${cls}" data-ix="${ix}" ${fb ? "disabled" : ""}>${esc(q.c[ix])}</button>`;
+    }).join("")}</div>
+    ${!fb ? `<div class="conf ${r.pick == null ? "hide" : ""}"><div class="lbl">How sure are you?</div><div class="row">
+        <button class="btn" data-cf="2">Sure</button><button class="btn" data-cf="1">Think so</button><button class="btn" data-cf="0">Guess</button></div></div>
+      <p class="small" style="margin:12px 0 0"><button class="lnk" id="dk">I don't know this one</button></p>
+      <p class="small muted keys">Keys: 1 to 4 to answer, then S, T or G for how sure. D for don't know, Enter for next.</p>` : feedback(q, r.a) + (r.a && !r.a.ok && r.a.pick !== "" ? whyRow(r.a.id) : "")}
+  </div>`;
+}
+function bindQuiz(q, r, done, changed) {
+  if (r.phase === "fb") { if (r.a) bindWhy(q.id, r.a.id); return; }
+  $$(".opt", app).forEach(b => b.onclick = () => { r.pick = Number(b.dataset.ix); r.picked = Date.now(); $$(".opt", app).forEach(x => x.classList.toggle("sel", x === b)); $(".conf", app).classList.remove("hide"); if (changed) changed(); });
+  $$("[data-cf]", app).forEach(b => b.onclick = () => done(r.pick, Number(b.dataset.cf)));
+  $("#dk", app).onclick = () => { r.picked = 0; done(null, -1); };
+}
+// Saves an answer and puts the feedback state into `r`. Time runs from the first showing to the pick.
+const msSince = (from, to) => Math.max(1, Math.round((to || Date.now()) - (from || Date.now())));
+function saveAnswer(q, r, pick, cf, drill) {
   const ok = pick === 0, t = pick == null ? "" : String(pick);
-  addEv("ans", q.id, Object.assign({ ok: ok ? 1 : 0, cf, t }, quizSet(RUN.dom).drill ? { v: 1 } : {}));
+  const e = addEv("ans", q.id, Object.assign({ ok: ok ? 1 : 0, cf, t, x: { ms: msSince(r.shown, r.picked) } }, drill ? { v: 1 } : {}));
+  r.pick = pick; r.phase = "fb"; r.a = { ok, cf, pick: t, id: e.id };
+  return ok;
+}
+function answer(q, pick, cf) {
+  const ok = saveAnswer(q, RUN, pick, cf, quizSet(RUN.dom).drill);
   if (ok) RUN.right++;
   if (!ok && cf === 2) RUN.blind.push(q.obj);
-  RUN.pick = pick; RUN.phase = "fb"; RUN.a = { ok, cf, pick: t }; RUN.log.push({ id: q.id, ok, cf });
+  RUN.log.push({ id: q.id, ok, cf });
   saveRun();
   renderDiag(RUN.dom);
+}
+// After a wrong pick: what happened? One tap, optional, and another tap replaces it.
+const WHY_LBL = ["Didn't know", "Misread", "Overthought", "Picked the technical fix"];
+const whyRow = id => !id ? "" : `<p class="small muted" style="margin:12px 0 6px">What happened? Optional.</p><div class="tags">${WHY_LBL.map((t, i) => { const on = !!S.why[id] && S.why[id].v === i + 1; return `<button class="btn ${on ? "on" : ""}" data-tag="${i + 1}" aria-pressed="${on}">${t}</button>`; }).join("")}</div>`;
+function saveWhy(item, id, v) {
+  const was = S.why[id];
+  if (was && was.v === v) return;
+  addEv("why", item, { v, t: id, at: Math.max(Date.now(), was ? was.at + 1 : 0) }); // two quick taps must keep their order
+}
+function bindWhy(item, id) {
+  $$("[data-tag]", app).forEach(b => b.onclick = () => {
+    saveWhy(item, id, Number(b.dataset.tag));
+    $$("[data-tag]", app).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+  });
 }
 // Laptop keys for any quiz. Enter is left alone on a focused link or button, which already acts on it.
 document.addEventListener("keydown", e => {
@@ -592,7 +660,7 @@ function renderDrillDone(set) {
   RUN = null;
   app.innerHTML = `<h1>${set.label}: ${right === n ? "all right ✓" : "done"}</h1>
   <div class="card"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${n} right</span></div>
-  ${miss ? `<p>${cleared ? `<b>${cleared} cleared ✓</b> ` : ""}${left ? `${left} still on your list. An item clears when you get it right, without guessing, on a later day than the miss.` : "Your list is empty."}</p>` : `<p class="small muted">Anything missed or guessed here is now on your misses list. Placement and checks did not change.</p>`}
+  ${miss ? `<p>${cleared ? `<b>${cleared} cleared ✓</b> ` : ""}${left ? `An item clears when you get it right, without guessing, on a later day than the miss.` : "Your list is empty."}</p>` : `<p class="small muted">Anything missed or guessed here is now on your misses list. Placement and checks did not change.</p>`}
   <ul class="olist">${log.map(x => { const o = OBJ[QUESTION[x.id].obj]; return `<li><a href="#obj/${o.id}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "✗ Missed"}</span><span class="t">${o.id} ${esc(o.title)}</span><span class="small muted">${CF_LBL[x.cf]}</span></a></li>`; }).join("")}</ul></div>
   <div class="row">${!miss || left ? `<button class="btn pri" id="again">${miss ? "Replay my misses" : "Another mixed set"}</button>` : ""}<a class="btn" href="#drills">All drills</a><a class="btn" href="#home">Today</a></div>`;
   const again = $("#again", app); if (again) again.onclick = () => go(set.hash);
@@ -600,7 +668,7 @@ function renderDrillDone(set) {
 function drillRows() {
   const m = missList().length, lock = mixedLock(), sq = seqNext();
   return `<ul class="drills">
-    <li><div class="grow"><b>Drill my misses</b><div class="small muted">${m ? `${m} question${m > 1 ? "s" : ""} you missed or guessed` : "Nothing missed or guessed right now"}</div></div>${m ? `<a class="btn pri" href="#misses">Start</a>` : ""}</li>
+    <li><div class="grow"><b>Drill my misses</b><div class="small muted">${m ? "Questions you missed or guessed" : "Nothing missed or guessed right now"}</div></div>${m ? `<a class="btn pri" href="#misses">Start</a>` : ""}</li>
     ${sq ? `<li><div class="grow"><b>Sequence: ${esc(sq.seq.title)}</b><div class="small muted">Tap ${sq.seq.steps.length} steps in order · ${SEQ_MODE[sq.mode]}</div></div><a class="btn ${m ? "" : "pri"}" href="#seq/${sq.seq.id}/${sq.mode}">Start</a></li>` : ""}
     <li><div class="grow"><b>Mixed set</b><div class="small muted">${lock || "Up to ten questions from what you have studied, topic hidden"}</div></div>${lock ? "" : `<a class="btn" href="#mixed">Start</a>`}</li></ul>`;
 }
@@ -740,63 +808,184 @@ function renderSeqDone(seq, run) {
   $("#sqEnd", app).scrollIntoView({ block: "nearest" });
 }
 
-/* ---------- Card sample (#cards): try the feel. Nothing is saved. ---------- */
-const WHY_LBL = ["Didn't know", "Misread", "Overthought", "Picked the technical fix"];
-let CR = null;
+/* ---------- The Five: the daily set of five items ---------- */
+// While the diagnostic is unfinished: 3 of its questions, 1 miss, 1 card. After that: 3 cards, 2 misses.
+// Short pools are filled from the others, then from questions already met in Studied objectives.
+const FIVE_N = 5;
+const CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
+const cardOpen = c => { const p = place(c.obj).p; return S.st[c.obj] === 1 || p === "strong" || p === "rusty"; };
+// One from each group in turn, so objectives mix.
+function deal(groups) { const out = []; for (let r = 0; groups.some(g => r < g.length); r++) for (const g of groups) if (r < g.length) out.push(g[r]); return out; }
+const byObj = list => Object.values(list.reduce((m, x) => { (m[x.obj] = m[x.obj] || []).push(x); return m; }, {}));
+// Due cards, the oldest due first, then cards never seen. A card is never offered before its due date.
+function cardItems() {
+  const today = dayKey(), open = deal(byObj(shuffle(CARDS.filter(cardOpen))));
+  const due = open.filter(c => S.card[c.id] && S.card[c.id].due <= today).sort((a, b) => S.card[a.id].due.localeCompare(S.card[b.id].due));
+  return due.concat(open.filter(c => !S.card[c.id]));
+}
+const lastAt = (t, id) => (t === "c" ? (S.card[id] || {}).at : S.seen[id]) || 0;
+function fiveItems() {
+  const used = new Set(), it = (t, role) => x => ({ t, role, id: x.id, was: lastAt(t, x.id) });
+  const pool = {
+    diag: DIAG.filter(q => !S.ans[q.id]).map(it("q", "diag")),
+    miss: missItems().map(it("q", "miss")),
+    card: cardItems().map(it("c", "card")),
+    fill: deal(shuffle(studied()).map(o => mixedFor(o.id).sort((a, b) => S.seen[a.id] - S.seen[b.id]))).map(it("q", "fill"))
+  };
+  const want = pool.diag.length ? { diag: 3, miss: 1, card: 1 } : { card: 3, miss: 2 };
+  const got = {}, take = (k, n) => { for (const x of pool[k]) { if (n < 1) break; if (!used.has(x.id)) { used.add(x.id); (got[k] = got[k] || []).push(x); n--; } } };
+  for (const k in want) take(k, want[k]);
+  for (const k of [...Object.keys(want), "fill"]) take(k, FIVE_N - used.size);
+  return deal(Object.values(got));
+}
+let FIVE = null, ENDED = null; // the set in progress, and the finished one whose end screen can be shown again
+const saveFive = () => lsSet(FIVE_KEY, FIVE);
+const dropFive = () => { FIVE = null; localStorage.removeItem(FIVE_KEY); };
+function loadFive() {
+  const f = lsGet(FIVE_KEY, null);
+  const good = f && f.day === dayKey() && Array.isArray(f.list) && Array.isArray(f.log) && f.i <= f.list.length && f.list.every(x => (x.t === "c" ? CARD : QUESTION)[x.id]);
+  if (f && !good) localStorage.removeItem(FIVE_KEY);
+  return good ? f : null;
+}
+function newFive() {
+  const list = fiveItems();
+  FIVE = list.length ? { day: dayKey(), extra: !!S.day[dayKey()], i: 0, list, st: null, log: [] } : null;
+  if (FIVE) saveFive();
+  return FIVE;
+}
 function cardNew(c) {
   const ix = (c.ord || c.c).map((_, i) => i);
   let order = shuffle(ix);
   while (c.ord && order.every((x, i) => x === i)) order = shuffle(ix);
-  return { order, open: !!c.ord, at: 0, slips: 0, pick: null, done: false, ok: false, tag: 0 };
+  return { order, open: !!c.ord, at: 0, slips: 0, pick: null, done: false, ok: false, dk: false, ev: "" };
 }
-function renderCardSample() {
-  if (!CR || CR.i >= CARDS.length) CR = { i: 0, log: [] };
-  CR.a = cardNew(CARDS[CR.i]);
-  drawCard();
+// Another device answered it since this set was made.
+const stale = x => lastAt(x.t, x.id) > x.was || (x.role === "diag" && !!S.ans[x.id]);
+const answered = st => !!st && (st.done || st.phase === "fb");
+// Makes the current item ready to show, passing over stale ones. False when the set has no item left.
+function fiveReady() {
+  if (!answered(FIVE.st)) while (FIVE.i < FIVE.list.length && stale(FIVE.list[FIVE.i])) { FIVE.list.splice(FIVE.i, 1); FIVE.st = null; }
+  const x = FIVE.list[FIVE.i];
+  if (!x) return false;
+  if (!FIVE.st) FIVE.st = Object.assign(x.t === "c" ? cardNew(CARD[x.id]) : { order: shuffle([0, 1, 2, 3]), pick: null, phase: "pick", a: null, picked: 0 }, { shown: Date.now() });
+  saveFive();
+  return true;
 }
-function drawCard() {
-  const c = CARDS[CR.i], a = CR.a, o = OBJ[c.obj];
-  const pick = ix => { a.pick = ix; end(ix === 0); };
-  const end = ok => { a.done = true; a.ok = ok; CR.log.push({ c, ok }); drawCard(); const n = $("#next", app); if (n) n.focus({ preventScroll: true }); };
-  app.innerHTML = `<div class="qhead"><a href="#home">Today</a><span>${CR.i + 1} of ${CARDS.length}</span></div>
-  <div class="bar" style="margin-bottom:12px"><i style="width:${pct(CR.i / CARDS.length)}"></i></div>
-  <div class="card"><div class="stem ask">${esc(c.q)}</div>
+// Today is done, by this device or another, and nothing here was answered yet.
+const fiveMoot = f => !f.extra && !f.log.length && !!S.day[f.day];
+const setHash = h => { try { history.replaceState(null, "", h); } catch (e) { location.hash = h; } };
+function launch() {
+  FIVE = EV.length ? loadFive() : null; ENDED = null;
+  const go5 = !!EV.length && (S.day[dayKey()] ? !!FIVE && FIVE.log.length > 0 : !!FIVE || fiveItems().length > 0);
+  if (go5) setHash("#five"); else if (location.hash === "#five") setHash("#home");
+  bare = !go5 && !S.day[dayKey()];
+  route();
+}
+let bare = false, dayShown = dayKey(); // bare: started with nothing to ask, so a first pull may still open the Five
+function afterPull(changed) {
+  flush();
+  if (view === "five" && FIVE && fiveMoot(FIVE)) { dropFive(); setHash("#home"); route(); return; }
+  if (!changed) return;
+  if (bare && view === "home") launch();
+  else if (["home", "map", "results", "baseline", "notes", "drills"].includes(view)) route();
+}
+// A home-screen app often stays open overnight. Coming back to it on a new day counts as a launch,
+// unless a set is still being worked through.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || dayShown === dayKey()) return;
+  dayShown = dayKey();
+  if (view === "home" || (view === "five" && !FIVE)) { launch(); if (SYNC) pull().then(afterPull); }
+});
+function goFive() { ENDED = null; if (!FIVE) FIVE = loadFive(); if (!FIVE) newFive(); go(FIVE ? "#five" : "#home"); }
+function renderFive() {
+  RUN = null;
+  if (!FIVE && ENDED && ENDED.on === dayKey()) return fiveEnd();
+  if (!FIVE) FIVE = loadFive();
+  if (FIVE && fiveMoot(FIVE)) dropFive();
+  if (!FIVE && !S.day[dayKey()]) newFive();
+  if (FIVE && !fiveReady() && !FIVE.log.length) { dropFive(); if (newFive()) fiveReady(); } // every item was answered elsewhere
+  if (!FIVE) { setHash("#home"); view = "home"; return renderHome(); }
+  drawFive();
+}
+function drawFive() {
+  const x = FIVE.list[FIVE.i];
+  if (!x) return finishFive();
+  const last = FIVE.i + 1 >= FIVE.list.length, st = FIVE.st, isCard = x.t === "c", obj = (isCard ? CARD : QUESTION)[x.id].obj;
+  app.innerHTML = `<div class="five"><div class="qhead"><a href="#home">Today</a><span>${FIVE.i + 1} of ${FIVE.list.length}</span></div>
+  <div class="bar" style="margin-bottom:12px"><i style="width:${pct(FIVE.i / FIVE.list.length)}"></i></div>
+  ${isCard ? cardHtml(CARD[x.id], st) : quizCard(QUESTION[x.id], st, x.role !== "diag")}
+  ${answered(st) ? `<div class="row nextbar"><button class="btn pri" id="next">${last ? "Finish" : "Next"}</button><a class="btn" href="#obj/${obj}">Open ${obj}</a></div>` : ""}</div>`;
+  if (isCard) bindCard(CARD[x.id], st);
+  else bindQuiz(QUESTION[x.id], st, (pick, cf) => {
+    // Only a diagnostic question with no answer yet counts toward placement.
+    const ok = saveAnswer(QUESTION[x.id], st, pick, cf, x.role !== "diag" || !!S.ans[x.id]);
+    fiveLog(x, ok);
+  }, saveFive);
+  if (answered(st)) $("#next", app).onclick = () => { FIVE.i++; FIVE.st = null; if (fiveReady()) drawFive(); else finishFive(); window.scrollTo(0, 0); };
+}
+function fiveLog(x, ok) {
+  FIVE.log.push({ t: x.t, id: x.id, ok }); saveFive(); drawFive();
+  const n = $("#next", app); if (n && n.focus) n.focus({ preventScroll: true });
+}
+function finishFive() {
+  if (!FIVE.extra && !S.day[FIVE.day]) addEv("day", FIVE.day);
+  ENDED = { log: FIVE.log, on: dayKey() }; dropFive(); fiveEnd();
+}
+function fiveEnd() {
+  const log = ENDED.log, right = log.filter(x => x.ok).length;
+  app.innerHTML = `<div class="five"><h1>Done for today ✓</h1><div class="card hl"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${log.length} right</span></div>
+  <ul class="olist">${log.map(x => { const o = OBJ[(x.t === "c" ? CARD : QUESTION)[x.id].obj]; return `<li><a href="#obj/${o.id}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "✗ Missed"}</span><span class="t">${o.id} ${esc(o.title)}</span></a></li>`; }).join("")}</ul></div>
+  <div class="row">${fiveItems().length ? `<button class="btn" id="fiveGo">Five more</button>` : ""}<a class="btn" href="#home">Today</a></div></div>`;
+  const more = $("#fiveGo", app); if (more) more.onclick = goFive;
+}
+// The card at the top of Today.
+function fiveCard() {
+  if (!EV.length) return "";
+  const f = FIVE || loadFive(), going = !!f && (f.log.length > 0 || !!f.st), any = going || fiveItems().length > 0;
+  if (S.day[dayKey()]) return `<div class="card hl five" id="fiveBox"><div class="spread"><h2 style="margin:0">Done for today ✓</h2>${any ? `<button class="btn" id="fiveGo">Five more</button>` : ""}</div></div>`;
+  return any ? `<div class="card hl five" id="fiveBox"><div class="spread"><div><h2 style="margin:0">Today's five</h2><p class="small muted" style="margin:2px 0 0">Five quick items, then you are done.</p></div><button class="btn pri" id="fiveGo">${going ? "Continue" : "Start"}</button></div></div>` : "";
+}
+
+/* ---------- Cards (content/cards.js), shown inside the Five ---------- */
+// The question stands alone first. The options are added to the page only when asked for.
+function cardHtml(c, a) {
+  const tries = `${a.slips} wrong tap${a.slips > 1 ? "s" : ""}: this one comes back tomorrow`;
+  return `<div class="card"><div class="stem ask">${esc(c.q)}</div>
   ${!a.open ? `<p class="muted small">Answer it in your head first.</p><button class="btn pri wide" id="show">Show the options</button>` :
     c.ord ? (a.done ? `<ol class="ordlist">${c.ord.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` :
       `<div class="tiles">${a.order.map(ix => `<button class="tile num ${ix < a.at ? "placed" : ""}" data-ix="${ix}" ${ix < a.at ? "disabled" : ""}>${ix < a.at ? `<i>${ix + 1}</i>` : ""}${esc(c.ord[ix])}</button>`).join("")}</div><p class="small muted" id="ordmsg" role="status">${a.at ? `${a.at} of ${c.ord.length} placed` : "Tap the first one."}</p>`) :
     `<div class="opts">${a.order.map(ix => `<button class="opt ${a.done ? (ix === 0 ? "right" : ix === a.pick ? "wrong" : "") + (ix === a.pick ? " hit" : "") : ""}" data-ix="${ix}" ${a.done ? "disabled" : ""}>${esc(c.c[ix])}</button>`).join("")}</div>`}
-  ${!a.done ? `<button class="lnk tall" id="dk">I don't know this one</button>` : `<div class="fb ${a.ok ? "ok" : "bad"}"><b>${a.ok ? "Correct" : a.pick === null && !a.slips ? "Now you've seen it" : c.ord ? `${a.slips} wrong tap${a.slips > 1 ? "s" : ""}: this one comes back tomorrow` : "Not this time: this one comes back tomorrow"}</b><p class="why">${esc(c.why)}</p></div>
-    ${!a.ok && (a.pick !== null || a.slips) ? `<p class="small muted" style="margin:12px 0 6px">What happened? Optional.</p><div class="tags">${WHY_LBL.map((t, i) => `<button class="btn ${a.tag === i + 1 ? "on" : ""}" data-tag="${i + 1}" aria-pressed="${a.tag === i + 1}">${t}</button>`).join("")}</div>` : ""}`}
-  </div>
-  ${a.done ? `<div class="row nextbar"><button class="btn pri" id="next">${CR.i + 1 < CARDS.length ? "Next" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open ${o.id}</a></div>` : ""}`;
-  const on = (s, f) => { const e = $(s, app); if (e) e.onclick = f; };
-  on("#show", () => { a.open = true; drawCard(); });
-  on("#dk", () => end(false));
-  on("#next", () => { CR.i++; if (CR.i < CARDS.length) { CR.a = cardNew(CARDS[CR.i]); drawCard(); window.scrollTo(0, 0); } else cardEnd(); });
-  $$("[data-tag]", app).forEach(b => b.onclick = () => { a.tag = Number(b.dataset.tag); $$("[data-tag]", app).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }); });
-  if (a.done) return;
-  $$(".opt", app).forEach(b => b.onclick = () => pick(Number(b.dataset.ix)));
+  ${!a.done ? `<button class="lnk tall" id="dk">I don't know this one</button>` : `<div class="fb ${a.ok ? "ok" : "bad"}"><b>${a.ok ? "Correct" : a.dk ? "Now you've seen it" : c.ord ? tries : "Not this time: this one comes back tomorrow"}</b><p class="why">${esc(c.why)}</p></div>
+    ${!a.ok && !a.dk ? whyRow(a.ev) : ""}`}
+  </div>`;
+}
+function bindCard(c, a) {
+  if (a.done) { bindWhy(c.id, a.ev); return; }
+  const end = ok => {
+    a.done = a.open = true; a.ok = ok;
+    a.ev = addEv("card", c.id, { ok: ok ? 1 : 0, x: { ms: msSince(a.shown) } }).id;
+    fiveLog({ t: "c", id: c.id }, ok);
+  };
+  const show = $("#show", app); if (show) show.onclick = () => { a.open = true; saveFive(); drawFive(); };
+  $("#dk", app).onclick = () => { a.dk = true; end(false); };
+  $$(".opt", app).forEach(b => b.onclick = () => { a.pick = Number(b.dataset.ix); end(a.pick === 0); });
   $$(".tile", app).forEach(b => b.onclick = () => {
     const ix = Number(b.dataset.ix);
     if (ix !== a.at) {
-      a.slips++; b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 900);
+      a.slips++; saveFive();
+      b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 900);
       $("#ordmsg", app).textContent = `${c.ord[ix]} comes later. ${a.at ? "What follows " + c.ord[a.at - 1] + "?" : "What comes first?"}`; return;
     }
-    a.at++; if (a.at === c.ord.length) end(!a.slips); else drawCard();
+    a.at++;
+    if (a.at === c.ord.length) end(!a.slips); else { saveFive(); drawFive(); }
   });
 }
-function cardEnd() {
-  const log = CR.log, right = log.filter(x => x.ok).length; CR = null;
-  app.innerHTML = `<h1>Done for today ✓</h1><div class="card hl"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${log.length} right</span></div>
-  <ul class="olist">${log.map(x => `<li><a href="#obj/${x.c.obj}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "Back tomorrow"}</span><span class="t">${esc(OBJ[x.c.obj].title)}</span></a></li>`).join("")}</ul></div>
-  <div class="row"><button class="btn" id="again">Run the sample again</button></div>`;
-  $("#again", app).onclick = () => { renderCardSample(); window.scrollTo(0, 0); };
-  window.scrollTo(0, 0);
-}
+// Enter where no options are on screen; the quiz keys above cover the rest.
 document.addEventListener("keydown", e => {
-  if (view !== "cards" || !CR || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  const onBtn = e.target.closest && e.target.closest("a,button");
-  if (e.key === "Enter" && !onBtn) { const b = $("#show", app) || $("#next", app); if (b) { e.preventDefault(); b.click(); } }
+  if (view !== "five" || $(".opts", app) || e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target && e.target.closest && e.target.closest("a,button")) return;
+  const b = $("#show", app) || $("#next", app);
+  if (b) { e.preventDefault(); b.click(); }
 });
 
 /* ---------- Pick up where you left off ---------- */
@@ -940,7 +1129,6 @@ function checkCard(id, pl) {
 
 /* ---------- Today's session ---------- */
 const SESS_KEY = "cissp.session.v1";
-const dayKey = at => { const d = at ? new Date(at) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const dayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
 function planSession(force) {
   let p = lsGet(SESS_KEY, null);
@@ -1088,16 +1276,18 @@ function renderSettings() {
   const wipe = $("#wipe", app);
   wipe.onclick = () => {
     if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
-    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY].forEach(k => localStorage.removeItem(k));
-    EV = []; ACKED = new Set(); SYNC = null; RUN = null; LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
+    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, API_KEY, REFUSED_KEY].forEach(k => localStorage.removeItem(k));
+    EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }
 
 /* ---------- Start ---------- */
 derive();
 setSync("local");
-route();
-if (SYNC) pull().then(changed => { flush(); if (changed && ["home", "map", "results", "baseline", "notes", "drills"].includes(view)) route(); });
+// The first page shown: no address, or the #home that older home-screen icons open, means "start".
+// Any later #home means Today.
+if (/^#?(home|five)?$/.test(location.hash)) launch(); else route();
+if (SYNC) pull().then(afterPull);
 
 /* ---------- Offline copy (sw.js) ---------- */
 // Lets the site open with no connection, e.g. on a plane. Progress made offline waits in this

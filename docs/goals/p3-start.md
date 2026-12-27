@@ -76,4 +76,4 @@ Cards beyond 40, a mistake log page, time per question on screen, more sequences
 
 ## Status (filled in during the run)
 - A. Sync script: not done
-- B. Card sample: not done
+- B. Card sample: done 2026-12-27, approved as built (question first, feedback, difficulty). Pattern: branch `card-sample`, route `#cards`. Start the work from that branch; its six cards count toward the 40, and the `#cards` sample page goes once the Five replaces it.

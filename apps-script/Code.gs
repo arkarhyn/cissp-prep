@@ -14,17 +14,22 @@
  * The /exec URL is reachable by anyone, so:
  *  - every read and write must carry the secret key (Script Properties: KEY);
  *  - text a spreadsheet would read as a formula is stored as plain text;
- *  - only known kinds and item shapes are accepted; sizes are capped;
+ *  - only well-formed kinds and items are accepted; sizes are capped;
  *  - each event has an id, and an id already in the sheet is skipped, so a retry
  *    never adds a row twice.
+ * New kinds of event need no change here: any short lowercase kind with a plain item
+ * is stored, and extra fields travel in `x` (a small object, kept as JSON text).
+ * `api` tells the site what this version can do.
  * To revoke a lost device: run `rotateKey`, then open the new sync link on the
  * devices you keep.
  */
 const SITE = "https://arkarhyn.github.io/cissp-prep/";
 const TAB = "Events";
-const HEAD = ["When", "Kind", "Item", "Val", "Ok", "Conf", "Text", "Id", "At"];
+const HEAD = ["When", "Kind", "Item", "Val", "Ok", "Conf", "Text", "Id", "At", "X"];
+const API = 2;
 
 const OBJ_RE = /^[1-8]\.\d{1,2}$/;
+// These kinds have a fixed item shape. Any other kind only has to match KIND_RE and ANY_ITEM_RE.
 const ITEM_RE = {
   rate: OBJ_RE,
   note: OBJ_RE,
@@ -34,9 +39,12 @@ const ITEM_RE = {
   cfg: /^(exam|sheet)$/,
   ch: /^\d{1,2}$/
 };
+const KIND_RE = /^[a-z]{2,12}$/;
+const ANY_ITEM_RE = /^[A-Za-z0-9][A-Za-z0-9._#:-]{0,63}$/;
 const MAX_BODY = 400000;
 const MAX_EVENTS = 200;
 const MAX_TEXT = 5000;
+const MAX_X = 1000;
 const ID_RE = /^[a-z0-9]{8,40}$/;
 
 function key_() { return PropertiesService.getScriptProperties().getProperty("KEY") || ""; }
@@ -71,6 +79,10 @@ function tab_() {
     sh.appendRow(HEAD);
     sh.setFrozenRows(1);
   }
+  // Sheets made before a column was added get it here.
+  const short = HEAD.length - sh.getMaxColumns();
+  if (short > 0) sh.insertColumnsAfter(sh.getMaxColumns(), short);
+  if (sh.getRange(1, HEAD.length).getValue() !== HEAD[HEAD.length - 1]) sh.getRange(1, HEAD.length).setValue(HEAD[HEAD.length - 1]);
   return sh;
 }
 
@@ -89,6 +101,18 @@ function int_(v, lo, hi) {
   const n = Math.round(Number(v));
   return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : "";
 }
+function has_(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function shapeOk_(kind, item) {
+  return has_(ITEM_RE, kind) ? ITEM_RE[kind].test(item) : KIND_RE.test(kind) && ANY_ITEM_RE.test(item);
+}
+// Extra fields as JSON text. Null means they were sent but cannot be kept.
+function packX_(x) {
+  if (x === undefined || x === null) return "";
+  if (typeof x !== "object" || Array.isArray(x)) return null;
+  const s = JSON.stringify(x);
+  return s === "{}" ? "" : s.length > MAX_X ? null : s;
+}
+function unpackX_(s) { try { return s ? JSON.parse(String(s)) : ""; } catch (err) { return ""; } }
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -108,20 +132,20 @@ function doPost(e) {
     if (last > 1) sh.getRange(2, 8, last - 1, 1).getValues().forEach(function (r) { if (r[0]) seen[String(r[0])] = true; });
 
     const now = Date.now();
-    const rows = [], done = [];
+    const rows = [], done = [], rejected = [];
     let skipped = 0;
     events.forEach(function (ev) {
       ev = ev || {};
       const id = String(ev.id || "");
-      if (!ID_RE.test(id)) { skipped++; return; }
-      done.push(id); // saved, duplicate or invalid: the site may stop resending it
+      if (!ID_RE.test(id)) { skipped++; rejected.push(id.slice(0, 80)); return; }
+      done.push(id); // saved, duplicate or refused: the site may stop resending it. Refused ones are also in `rejected`.
       if (seen[id]) return;
-      const kind = String(ev.k || ""), item = String(ev.i || "");
-      if (!ITEM_RE[kind] || !ITEM_RE[kind].test(item)) { skipped++; return; }
+      const kind = String(ev.k || ""), item = String(ev.i || ""), known = has_(ITEM_RE, kind), x = packX_(ev.x);
+      if (!shapeOk_(kind, item) || x === null) { skipped++; rejected.push(id); return; }
       let at = Number(ev.at);
       if (!(at > 1.7e12 && at < now + 864e5)) at = now;
-      const text = kind === "note" || kind === "cfg" || kind === "ans" ? plain_(ev.t, MAX_TEXT) : "";
-      rows.push([new Date(at), kind, item, int_(ev.v, 0, 9), int_(ev.ok, 0, 1), int_(ev.cf, -1, 2), text, id, at]);
+      const text = !known || kind === "note" || kind === "cfg" || kind === "ans" ? plain_(ev.t, MAX_TEXT) : "";
+      rows.push([new Date(at), kind, item, int_(ev.v, known ? 0 : -1e9, known ? 9 : 1e9), int_(ev.ok, 0, 1), int_(ev.cf, -1, 2), text, id, at, x]);
       seen[id] = true;
     });
     if (rows.length) {
@@ -130,9 +154,10 @@ function doPost(e) {
       // Item and Text stay text: otherwise Sheets reads objective "1.10" as the number 1.1.
       sh.getRange(last + 1, 3, rows.length, 1).setNumberFormat("@");
       sh.getRange(last + 1, 7, rows.length, 1).setNumberFormat("@");
+      sh.getRange(last + 1, 10, rows.length, 1).setNumberFormat("@");
       sh.getRange(last + 1, 1, rows.length, HEAD.length).setValues(rows);
     }
-    return json_({ ok: true, added: rows.length, skipped: skipped, done: done });
+    return json_({ ok: true, api: API, added: rows.length, skipped: skipped, done: done, rejected: rejected });
   } catch (err) {
     return json_({ ok: false, error: "bad request" });
   } finally {
@@ -148,7 +173,7 @@ function doGet(e) {
   const values = n > 0 ? sh.getRange(2, 1, n, HEAD.length).getValues() : [];
   const rows = values.map(function (r) {
     const at = Number(r[8]) || (r[0] instanceof Date ? r[0].getTime() : 0);
-    return [at, String(r[1]), String(r[2]), r[3], r[4], r[5], unplain_(r[6]), String(r[7])];
+    return [at, String(r[1]), String(r[2]), r[3], r[4], r[5], unplain_(r[6]), String(r[7]), unpackX_(r[9])];
   });
-  return json_({ ok: true, rows: rows });
+  return json_({ ok: true, api: API, rows: rows });
 }

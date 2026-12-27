@@ -14,7 +14,7 @@ Without this, progress is saved in each browser separately. With it, ratings, an
 4. Back in the editor, choose **setup** in the function list at the top and click **Run**. The execution log prints your **sync link**.
 5. Open the sync link once on this computer. For a phone or another computer: on a connected device, **Settings → Connect another device** shows a QR code; scan it with the new device's camera. Keep link and code private: they hold the key.
 
-If you set up the Sheet before the Listen page existed, paste the new `Code.gs` and publish a new version, so chapter ticks sync too.
+If you set up the Sheet with an older `Code.gs`, paste the current one and publish a new version once. From then on new kinds of progress sync without touching the script.
 
 Lost a device? Run **rotateKey** in the editor and open the new link on the devices you keep. After editing `Code.gs`, use **Deploy → Manage deployments → Edit → Version: New version** so the URL stays the same.
 

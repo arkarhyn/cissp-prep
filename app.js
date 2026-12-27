@@ -288,6 +288,7 @@ function route() {
     case "mixed": return renderDiag("mix");
     case "misses": return renderDiag("miss");
     case "seq": return SEQ[a] ? renderSeq(SEQ[a], b) : renderDrills();
+    case "cards": return renderCardSample();
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -738,6 +739,65 @@ function renderSeqDone(seq, run) {
   $("#sqAgain", app).onclick = () => { renderSeq(seq, run.mode); window.scrollTo(0, 0); };
   $("#sqEnd", app).scrollIntoView({ block: "nearest" });
 }
+
+/* ---------- Card sample (#cards): try the feel. Nothing is saved. ---------- */
+const WHY_LBL = ["Didn't know", "Misread", "Overthought", "Picked the technical fix"];
+let CR = null;
+function cardNew(c) {
+  const ix = (c.ord || c.c).map((_, i) => i);
+  let order = shuffle(ix);
+  while (c.ord && order.every((x, i) => x === i)) order = shuffle(ix);
+  return { order, open: !!c.ord, at: 0, slips: 0, pick: null, done: false, ok: false, tag: 0 };
+}
+function renderCardSample() {
+  if (!CR || CR.i >= CARDS.length) CR = { i: 0, log: [] };
+  CR.a = cardNew(CARDS[CR.i]);
+  drawCard();
+}
+function drawCard() {
+  const c = CARDS[CR.i], a = CR.a, o = OBJ[c.obj];
+  const pick = ix => { a.pick = ix; end(ix === 0); };
+  const end = ok => { a.done = true; a.ok = ok; CR.log.push({ c, ok }); drawCard(); const n = $("#next", app); if (n) n.focus({ preventScroll: true }); };
+  app.innerHTML = `<div class="qhead"><a href="#home">Today</a><span>${CR.i + 1} of ${CARDS.length}</span></div>
+  <div class="bar" style="margin-bottom:12px"><i style="width:${pct(CR.i / CARDS.length)}"></i></div>
+  <div class="card"><div class="stem ask">${esc(c.q)}</div>
+  ${!a.open ? `<p class="muted small">Answer it in your head first.</p><button class="btn pri wide" id="show">Show the options</button>` :
+    c.ord ? (a.done ? `<ol class="ordlist">${c.ord.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` :
+      `<div class="tiles">${a.order.map(ix => `<button class="tile num ${ix < a.at ? "placed" : ""}" data-ix="${ix}" ${ix < a.at ? "disabled" : ""}>${ix < a.at ? `<i>${ix + 1}</i>` : ""}${esc(c.ord[ix])}</button>`).join("")}</div><p class="small muted" id="ordmsg" role="status">${a.at ? `${a.at} of ${c.ord.length} placed` : "Tap the first one."}</p>`) :
+    `<div class="opts">${a.order.map(ix => `<button class="opt ${a.done ? (ix === 0 ? "right" : ix === a.pick ? "wrong" : "") + (ix === a.pick ? " hit" : "") : ""}" data-ix="${ix}" ${a.done ? "disabled" : ""}>${esc(c.c[ix])}</button>`).join("")}</div>`}
+  ${!a.done ? `<button class="lnk tall" id="dk">I don't know this one</button>` : `<div class="fb ${a.ok ? "ok" : "bad"}"><b>${a.ok ? "Correct" : a.pick === null && !a.slips ? "Now you've seen it" : c.ord ? `${a.slips} wrong tap${a.slips > 1 ? "s" : ""}: this one comes back tomorrow` : "Not this time: this one comes back tomorrow"}</b><p class="why">${esc(c.why)}</p></div>
+    ${!a.ok && (a.pick !== null || a.slips) ? `<p class="small muted" style="margin:12px 0 6px">What happened? Optional.</p><div class="tags">${WHY_LBL.map((t, i) => `<button class="btn ${a.tag === i + 1 ? "on" : ""}" data-tag="${i + 1}" aria-pressed="${a.tag === i + 1}">${t}</button>`).join("")}</div>` : ""}`}
+  </div>
+  ${a.done ? `<div class="row nextbar"><button class="btn pri" id="next">${CR.i + 1 < CARDS.length ? "Next" : "Finish"}</button><a class="btn" href="#obj/${o.id}">Open ${o.id}</a></div>` : ""}`;
+  const on = (s, f) => { const e = $(s, app); if (e) e.onclick = f; };
+  on("#show", () => { a.open = true; drawCard(); });
+  on("#dk", () => end(false));
+  on("#next", () => { CR.i++; if (CR.i < CARDS.length) { CR.a = cardNew(CARDS[CR.i]); drawCard(); window.scrollTo(0, 0); } else cardEnd(); });
+  $$("[data-tag]", app).forEach(b => b.onclick = () => { a.tag = Number(b.dataset.tag); $$("[data-tag]", app).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); }); });
+  if (a.done) return;
+  $$(".opt", app).forEach(b => b.onclick = () => pick(Number(b.dataset.ix)));
+  $$(".tile", app).forEach(b => b.onclick = () => {
+    const ix = Number(b.dataset.ix);
+    if (ix !== a.at) {
+      a.slips++; b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 900);
+      $("#ordmsg", app).textContent = `${c.ord[ix]} comes later. ${a.at ? "What follows " + c.ord[a.at - 1] + "?" : "What comes first?"}`; return;
+    }
+    a.at++; if (a.at === c.ord.length) end(!a.slips); else drawCard();
+  });
+}
+function cardEnd() {
+  const log = CR.log, right = log.filter(x => x.ok).length; CR = null;
+  app.innerHTML = `<h1>Done for today ✓</h1><div class="card hl"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${log.length} right</span></div>
+  <ul class="olist">${log.map(x => `<li><a href="#obj/${x.c.obj}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "Back tomorrow"}</span><span class="t">${esc(OBJ[x.c.obj].title)}</span></a></li>`).join("")}</ul></div>
+  <div class="row"><button class="btn" id="again">Run the sample again</button></div>`;
+  $("#again", app).onclick = () => { renderCardSample(); window.scrollTo(0, 0); };
+  window.scrollTo(0, 0);
+}
+document.addEventListener("keydown", e => {
+  if (view !== "cards" || !CR || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const onBtn = e.target.closest && e.target.closest("a,button");
+  if (e.key === "Enter" && !onBtn) { const b = $("#show", app) || $("#next", app); if (b) { e.preventDefault(); b.click(); } }
+});
 
 /* ---------- Pick up where you left off ---------- */
 function lessonPlaces() {

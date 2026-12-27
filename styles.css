@@ -217,3 +217,20 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
   .checklist label{align-items:center}
   .checklist input{width:24px;height:24px;margin-top:0}
 }
+/* Cards */
+.stem.ask{font-size:21px;font-weight:600;line-height:1.4;margin-bottom:16px}
+.btn.wide{width:100%;min-height:52px}
+.lnk.tall{min-height:44px;margin-top:8px}
+.tags{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tags .btn{min-height:44px;padding:6px 8px;font-size:14px;line-height:1.2}
+.tile.num{position:relative;min-height:52px}
+.tile.placed{background:var(--okbg);border-color:var(--ok);box-shadow:none}
+.tile.placed i{font-style:normal;color:var(--ok);margin-right:6px}
+.ordlist{margin:0;padding-left:26px;font-weight:600}
+.ordlist li{padding:3px 0}
+@media (prefers-reduced-motion:no-preference){
+  .opt.hit.right{animation:hitok .5s}
+  .opt.hit.wrong{animation:hitbad .5s}
+}
+@keyframes hitok{0%{background:var(--ok);transform:scale(1.02)}}
+@keyframes hitbad{0%{background:var(--bad)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}

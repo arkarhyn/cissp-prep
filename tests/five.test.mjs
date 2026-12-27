@@ -90,6 +90,16 @@ test("five more: another set, no second day event, not replaced by the done stat
   assert.equal(w.view(), "five"); assert.equal(w.run("FIVE.extra"), true);
   w.finish(); assert.match(w.text(), /Done for today/); assert.equal(count(w, "day"), 1);
 });
+test("five more: closing it part way comes back to it, one not touched yet leaves the day done", () => {
+  const w = world([ans(DIAG[0], 1, 2)]).launch().finish().click("#fiveGo"); w.launch("#home"); assert.equal(w.view(), "home");
+  const o = CARDS.find(c => c.ord), c = CARDS.find(c => c.c);
+  for (const [id, sel] of [[o.id, '.tile[data-ix="0"]'], [o.id, '.tile[data-ix="2"]'], [c.id, "#show"]]) {
+    w.launch("#home").click("#fiveGo"); w.run(`(FIVE.list[FIVE.i] = { t: "c", role: "card", id: "${id}", was: lastAt("c", "${id}") }, FIVE.st = null, fiveReady(), drawFive(), 1)`);
+    w.launch("#home"); assert.equal(w.view(), "home", "untouched"); w.click("#fiveGo").click(sel);
+    const st = w.run("FIVE.st"); w.launch("#home"); assert.equal(w.view(), "five", sel); assert.deepEqual(w.run("FIVE.st"), st);
+    w.run("(dropFive(), 1)");
+  }
+});
 test("five: a half-done set from an earlier date is dropped, its answers still count", () => {
   const w = world([ans(DIAG[0], 1, 2)]).launch().answer().click("#next"); const first = w.events.at(-1);
   w.now = at(29); w.launch();
@@ -175,10 +185,12 @@ test("five: a filler check item starts no check attempt", () => {
 
 /* ---------- 7, 8, 9: cards ---------- */
 test("cards: the right option reaches every position, and tiles never start solved", () => {
-  const c = CARDS.find(c => c.c), o = CARDS.find(c => c.ord), pos = [0, 0, 0, 0];
+  const c = CARDS.find(c => c.c), pos = [0, 0, 0, 0];
   for (const i of peek.run(`Array.from({ length: 200 }, () => cardNew(CARD["${c.id}"]).order.indexOf(0))`)) pos[i]++;
   assert.ok(pos.every(x => x >= 25), pos.join());
-  assert.equal(peek.run(`Array.from({ length: 200 }, () => cardNew(CARD["${o.id}"]).order.every((x, i) => x === i)).filter(Boolean).length`), 0);
+  // Every ordered card: a four-step one lands solved by chance 1 time in 24, so 200 starts would show it.
+  const ord = CARDS.filter(c => c.ord); assert.ok(ord.some(c => c.ord.length === 4));
+  for (const o of ord) assert.equal(peek.run(`Array.from({ length: 200 }, () => cardNew(CARD["${o.id}"]).order.every((x, i) => x === i)).filter(Boolean).length`), 0, o.id);
 });
 test("cards: options are not in the page until asked for; a wrong tap makes an ordered card a miss", () => {
   const w = world(allDiag()).launch(), c = CARDS.find(c => c.c), o = CARDS.find(c => c.ord);

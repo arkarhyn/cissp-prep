@@ -76,7 +76,7 @@ Cards beyond 40, a mistake log page, time per question on screen, more sequences
 - A card answered right before its due date (two devices that had not synced) changes nothing in its schedule.
 - An item is passed over if any newer answer to it arrived since the set was made, not only one from today. This keeps a card answered elsewhere yesterday from showing early.
 - If today is already done on another device but this device's set has answers in it, that set continues.
-- "Five more" reopens at launch only if something in it was answered; otherwise the day stays done.
+- "Five more" reopens at launch only if something in it was answered, picked, revealed or tapped; otherwise the day stays done.
 - An app left open overnight on Today or the end screen launches again when it is next looked at on a new day.
 - Once the day is done, no button on Today is a primary button.
 - If the script ever answers without `api`, the new kinds are held again, because the old script would drop them.

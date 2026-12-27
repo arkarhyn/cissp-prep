@@ -884,10 +884,12 @@ function fiveReady() {
 }
 // Today is done, by this device or another, and nothing here was answered yet.
 const fiveMoot = f => !f.extra && !f.log.length && !!S.day[f.day];
+// Something was done in this set: an answer, a pick, a reveal or a tapped step.
+const touched = f => f.log.length > 0 || (!!f.st && (f.st.pick != null || f.st.at > 0 || f.st.slips > 0 || (!!f.st.open && !!CARD[(f.list[f.i] || {}).id] && !CARD[f.list[f.i].id].ord)));
 const setHash = h => { try { history.replaceState(null, "", h); } catch (e) { location.hash = h; } };
 function launch() {
   FIVE = EV.length ? loadFive() : null; ENDED = null;
-  const go5 = !!EV.length && (S.day[dayKey()] ? !!FIVE && FIVE.log.length > 0 : !!FIVE || fiveItems().length > 0);
+  const go5 = !!EV.length && (S.day[dayKey()] ? !!FIVE && !fiveMoot(FIVE) && touched(FIVE) : !!FIVE || fiveItems().length > 0);
   if (go5) setHash("#five"); else if (location.hash === "#five") setHash("#home");
   bare = !go5 && !S.day[dayKey()];
   route();

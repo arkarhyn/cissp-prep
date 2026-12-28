@@ -60,7 +60,7 @@ Ideas carried over from a checklist trainer: feedback where you tapped, a guided
 A story to click through in any order, beside the study material and never instead of it. `content/scenes.js`, page `#scene/<id>`.
 - Twelve spots with fixed places, four open at the start. Each asks one recall question; answering brings up the spots it leads to. Unopened spots are not shown or counted.
 - The questions are "best of several": all four options make sense, and the feedback says why the pick, or the closest rival, ranks lower. The learner asked for this after the first version (2026-12-28): the story worked, the questions were too easy.
-- Two answered spots can be linked. A right pair draws a line and explains itself; a wrong pair gets one neutral line.
+- Two answered spots can be linked. A right pair draws a line and explains itself; a wrong pair gets one neutral line. Once two answers connect, a bar above the board says so, gives a clue and starts the linking (added 2026-12-28: the learner had not known links existed).
 - Offered on Today, on the Five's end screen and on the objectives it touches. The launch still goes to the Five.
 - Answers and links are `scn` events, an extra kind the deployed sync script already takes. They never touch placement, Studied, Checked, Retained or the miss list. A missed spot joins the Five on the card schedule; a spot answered right does not.
 - **Before building more:** a week after first use, 6 questions on the scene and 6 on a similar topic studied the usual way. More scenes only if the scene scores better and the learner felt like opening it.
@@ -84,6 +84,7 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P2b | Drills, Recall mode, resume, sequences (first three) | Built |
 | P3a | The Five, 40 scheduled cards, mistake tags, time per answer | Built |
 | P3s | First scene (the stolen laptop), then the one-week comparison | Built; the learner liked the story, questions made harder on request. Comparison one week after first use |
+| P3q | Best of several check questions for 1.4, 1.12 and 5.6, and the 5.6 Deep lesson | Built |
 | P3b | Mistake log page and more cards, after the app has been used on 5 separate days | |
 | P4 | Mock pool and engine, readiness gauge | |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |

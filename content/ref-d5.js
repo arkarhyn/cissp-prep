@@ -128,12 +128,12 @@ REFRESH["5.5"] = {
 };
 REFRESH["5.6"] = {
   key: [
-    "SAML exchanges signed XML assertions between an identity provider and a service provider. It is common for browser-based single sign-on to enterprise and partner applications.",
-    "OAuth 2.0 is an authorization framework: it lets a client obtain limited access to a resource on a user's behalf through tokens, without sharing the user's password. It is not authentication by itself.",
+    "SAML passes signed XML assertions from an identity provider to a service provider, usually through the user's browser. The application never sees the password, and no internal network link is needed. It is common for partner single sign-on.",
+    "OAuth 2.0 is an authorization framework: it lets a client obtain limited access to a resource on a user's behalf through tokens, without sharing the user's password. Scope limits what a token can do. It is not authentication by itself.",
     "OpenID Connect adds an authentication layer on top of OAuth 2.0, returning an ID token (a JSON Web Token) that tells the application who the user is.",
     "Kerberos authenticates with tickets issued by a key distribution center and relies on symmetric keys and closely synchronized clocks. The user's password is not sent across the network to each service.",
     "RADIUS is the common protocol for network access authentication and accounting, combining authentication and authorization. It protects only parts of the packet, so treat the transport carefully.",
-    "TACACS+ separates authentication, authorization and accounting and encrypts the whole payload, which suits administrative access to network devices with per-command authorization.",
+    "TACACS+ separates authentication, authorization and accounting, which suits device administration with per-command authorization. It obscures the whole packet body (the exam says encrypts), but weakly, so run it over a secured network.",
     "Diameter is the successor to RADIUS, with improved reliability and extensibility.",
     "Pick by purpose: web single sign-on (SAML or OpenID Connect), delegated API access (OAuth), internal domain authentication (Kerberos), network access (RADIUS), device administration (TACACS+)."
   ],

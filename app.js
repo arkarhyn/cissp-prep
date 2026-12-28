@@ -602,10 +602,12 @@ document.addEventListener("keydown", e => {
 function feedback(q, a) {
   const pick = a && a.pick !== "" ? Number(a.pick) : null;
   const ok = a && a.ok;
-  const others = [1, 2, 3].filter(ix => ix !== pick);
+  const rival = q.best && !(pick > 0); // best of several: say why the closest one loses, even after a right answer
+  const others = [1, 2, 3].filter(ix => ix !== pick && !(rival && ix === 1));
   return `<div class="fb ${ok ? "ok" : "bad"}"><b>${ok ? "Correct" : pick == null ? "Marked as don't know" : "Not the best answer"}${a && !ok && a.cf === 2 ? " · blind spot" : ""}</b>
     <p class="why">${esc(q.why)}</p>
     ${pick != null && pick > 0 ? `<p class="why"><b style="display:inline">Your pick:</b> ${esc(q.no[pick - 1])}</p>` : ""}
+    ${rival ? `<p class="why"><b style="display:inline">Closest rival:</b> ${esc(q.c[1])}. ${esc(q.no[0])}</p>` : ""}
     ${q.trap && !ok ? `<div class="trapnote">Trap: the tempting answer here is the hands-on fix. ISC2 wanted the manager's answer.</div>` : ""}
     <details><summary class="small">Why not the others</summary>${others.map(ix => `<p class="no"><b style="display:inline">${esc(q.c[ix])}:</b> ${esc(q.no[ix - 1])}</p>`).join("")}</details></div>`;
 }
@@ -1032,18 +1034,21 @@ document.addEventListener("keydown", e => {
 // Which spots show depends only on what has been answered, so every device agrees.
 function sceneOpen(s) { const on = new Set(s.start); for (const p of s.spots) if (S.scn[p.id]) for (const id of p.opens) on.add(id); return on; }
 const begun = s => s.spots.some(p => S.scn[p.id]);
+const linksLeft = s => s.links.filter(l => !S.link[l.id]);
+const linksReady = s => linksLeft(s).filter(l => S.scn[l.a] && S.scn[l.b]); // both ends answered, not joined yet
+const nLinks = n => n + (n === 1 ? " link" : " links");
 const sceneDone = s => s.spots.every(p => S.scn[p.id]) && s.links.every(l => S.link[l.id]);
 function sceneCard() {
   const s = SCENES.find(s => !sceneDone(s)); if (!s) return "";
-  return `<div class="card" id="sceneBox"><div class="spread"><div class="grow"><h2 style="margin:0">${esc(s.title)}</h2><p class="small muted" style="margin:2px 0 0">${begun(s) ? "Pick up anywhere you like." : "A story to click through, in any order."}</p></div><a class="btn" href="#scene/${s.id}">${begun(s) ? "Go back in" : "Look around"}</a></div></div>`;
+  return `<div class="card" id="sceneBox"><div class="spread"><div class="grow"><h2 style="margin:0">${esc(s.title)}</h2><p class="small muted" style="margin:2px 0 0">${s.spots.every(p => S.scn[p.id]) ? `Every spot answered. ${nLinks(linksLeft(s).length)} between them still to find.` : begun(s) ? "Pick up anywhere you like." : "A story to click through, in any order."}</p></div><a class="btn" href="#scene/${s.id}">${begun(s) ? "Go back in" : "Look around"}</a></div></div>`;
 }
 function sceneFor(id) {
   return SCENES.filter(s => s.spots.some(p => p.obj === id)).map(s => `<div class="card"><div class="spread"><div class="grow"><b>See it in a scene</b><div class="small muted">${esc(s.title)}</div></div><a class="btn sm" href="#scene/${s.id}">Open the scene</a></div></div>`).join("");
 }
-let SC = null; // the scene on screen: the spot picked, its card, and a link being made. Answers live in the log.
+let SC = null; // the scene on screen: the spot picked, its card, and a link being made (`pair`: no end chosen yet, `from`: the first end). Answers live in the log.
 function renderScene(id) {
   RUN = null;
-  if (!SC || SC.id !== id) SC = { id, pick: null, st: {}, from: null, link: null, msg: "", fresh: [], hit: null };
+  if (!SC || SC.id !== id) SC = { id, pick: null, st: {}, pair: false, from: null, link: null, msg: "", fresh: [], hit: null };
   drawScene();
 }
 function drawScene() {
@@ -1052,10 +1057,11 @@ function drawScene() {
     return `<path class="${SC.link === l.id ? "hot" : ""}" d="M${x1} ${y1}Q${(x1 + x2) / 2 - (y2 - y1) * 0.22} ${(y1 + y2) / 2 + (x2 - x1) * 0.22} ${x2} ${y2}"/>`; };
   const lines = (k, w, h) => `<svg class="${k}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${s.links.filter(l => S.link[l.id]).map(l => line(l, k)).join("")}</svg>`;
   const ends = SC.link ? [LINK[SC.link].a, LINK[SC.link].b] : [];
-  const spot = p => { const a = S.scn[p.id], cls = [a ? (a.ok ? "got" : "slip") : "new", p.id === SC.pick ? "on" : "", SC.from === p.id ? "from" : "", ends.includes(p.id) ? "end" : "", SC.fresh.includes(p.id) ? "fresh" : "", SC.hit === p.id ? "hit" : "", (SC.from && !a) || (SC.link && !ends.includes(p.id)) ? "off" : ""].filter(Boolean).join(" ");
+  const spot = p => { const a = S.scn[p.id], cls = [a ? (a.ok ? "got" : "slip") : "new", p.id === SC.pick ? "on" : "", SC.from === p.id ? "from" : "", ends.includes(p.id) ? "end" : "", SC.fresh.includes(p.id) ? "fresh" : "", SC.hit === p.id ? "hit" : "", ((SC.from || SC.pair) && !a) || (SC.link && !ends.includes(p.id)) ? "off" : ""].filter(Boolean).join(" ");
     return `<button class="spot ${cls}" data-spot="${p.id}" style="${at(p)}" aria-pressed="${p.id === SC.pick}"><span>${esc(p.name)}</span>${a ? `<small>${a.ok ? "✓ Got it" : "↺ Coming back"}</small>` : ""}</button>`; };
   app.innerHTML = `<div class="scene five"><div class="qhead"><a href="#home">Today</a><span>${esc(s.title)}</span></div>
   <p class="intro">${esc(s.intro)}</p>
+  ${linkBar(s)}
   <div class="stage"><div class="board" role="group" aria-label="${esc(s.title)}">${lines("at", 400, 300)}${lines("ph", 300, 400)}${s.spots.filter(p => open.has(p.id)).map(spot).join("")}</div>
   <div id="side" aria-live="polite">${sceneSide(s)}</div></div></div>`;
   SC.fresh = []; SC.hit = null;
@@ -1066,12 +1072,28 @@ function drawScene() {
   if (st) bindCard(p, st, { save() {}, draw: () => { drawScene(); showSide(); }, end: () => {
     const now = sceneOpen(s); SC.fresh = [...now].filter(id => !open.has(id)); SC.hit = p.id; drawScene(); showSide();
   } });
-  const j = $("#join", app); if (j) j.onclick = () => { SC.from = SC.pick; SC.link = null; SC.msg = ""; drawScene(); };
-  const x = $("#nojoin", app); if (x) x.onclick = () => { SC.from = null; drawScene(); };
+  const j = $("#join", app); if (j) j.onclick = () => { SC.from = SC.pick; SC.link = null; SC.msg = ""; drawScene(); showBoard(); };
+  const f = $("#pair", app); if (f) f.onclick = () => { SC.pair = true; SC.link = null; SC.msg = ""; drawScene(); showBoard(); };
+  const x = $("#nojoin", app); if (x) x.onclick = () => { SC.from = null; SC.pair = false; SC.msg = ""; drawScene(); };
 }
+// Links are easy to miss, so once two answers connect the scene says so above the board, with a clue.
+function linkBar(s) {
+  const left = linksLeft(s).length, ready = linksReady(s);
+  if (!left || (!ready.length && left === s.links.length)) return "";
+  const said = SC.msg ? `<br>${esc(SC.msg)}` : "";
+  const count = `Links found: ${s.links.length - left} of ${s.links.length}`;
+  if (SC.from || SC.pair) return `<div class="linkbar" role="status"><p><b>${SC.from ? `Now tap the spot that connects to ${esc(SPOT[SC.from].name)}.` : "Tap the first of the two spots."}</b>${ready.length ? ` Clue: ${esc(ready[0].hint)}` : ""}${said}</p><button class="btn" id="nojoin">Never mind</button></div>`;
+  if (!ready.length) return `<div class="linkbar quiet"><p>${count}. Answer more spots to bring up the next one.${said}</p></div>`;
+  return `<div class="linkbar"><p><b>Two of your answers connect.</b> Which two? Clue: ${esc(ready[0].hint)}<br><span class="small muted">${count}</span>${said}</p><button class="btn pri" id="pair">Link two spots</button></div>`;
+}
+function showBoard() { const e = $(".linkbar", app) || $(".board", app); if (e && e.scrollIntoView && matchMedia("(max-width: 759px)").matches) e.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
 // On a phone the card sits under the board: bring it into view, but never scroll when it already is.
 function showSide() { const e = $("#side", app); if (e && e.scrollIntoView && matchMedia("(max-width: 759px)").matches) e.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
 function tapSpot(id) {
+  if (SC.pair) {
+    if (!S.scn[id]) SC.msg = "Open that one first, then link it."; else { SC.pair = false; SC.from = id; SC.msg = ""; }
+    return drawScene();
+  }
   if (SC.from) {
     const a = SC.from; SC.from = null;
     if (id !== a) {
@@ -1087,18 +1109,19 @@ function tapSpot(id) {
   drawScene(); showSide();
 }
 function sceneSide(s) {
-  const answeredN = s.spots.filter(p => S.scn[p.id]).length, msg = SC.msg ? `<p class="gapnote" role="status">${esc(SC.msg)}</p>` : "";
-  if (SC.from) return `<div class="card hl"><p style="margin:0 0 10px">Tap the spot you think connects to <b>${esc(SPOT[SC.from].name)}</b>.</p>${msg}<button class="btn" id="nojoin">Never mind</button></div>`;
+  const answeredN = s.spots.filter(p => S.scn[p.id]).length, msg = SC.msg && !linkBar(s) ? `<p class="gapnote" role="status">${esc(SC.msg)}</p>` : "";
+  if (SC.from || SC.pair) return linkBar(s) ? `<div class="card"><p style="margin:0">Linking: tap ${SC.from ? "the second spot" : "two spots"} on the board.</p></div>`
+    : `<div class="card hl"><p style="margin:0 0 10px">Tap the spot you think connects to <b>${esc(SPOT[SC.from].name)}</b>.</p>${msg}<button class="btn" id="nojoin">Never mind</button></div>`;
   if (SC.link) { const l = LINK[SC.link]; return `<div class="card"><div class="dom">Linked</div><h2 style="margin:4px 0 6px">${esc(l.title)}</h2><p>${esc(l.text)}</p><div class="row">${[l.a, l.b].map(id => `<button class="btn" data-go="${id}">${esc(SPOT[id].name)}</button>`).join("")}</div></div>`; }
-  if (!SC.pick) return `<div class="card"><p style="margin:0">${sceneDone(s) ? "You have been through all of this one. Tap anything to look again." : answeredN ? "Tap anything that looks interesting." : "Start wherever you like. Each answer brings up more of the story."}</p></div>`;
+  if (!SC.pick) return `<div class="card"><p style="margin:0">${sceneDone(s) ? "You have been through all of this one. Tap anything to look again." : answeredN === s.spots.length ? `Every spot answered. ${nLinks(linksLeft(s).length)} still to find.` : answeredN ? "Tap anything that looks interesting." : "Start wherever you like. Each answer brings up more of the story."}</p></div>`;
   const p = SPOT[SC.pick], a = S.scn[p.id], st = SC.st[p.id], done = !!a;
   // Answered on this visit: the card with its options. Earlier, or on another device: the question and its answer.
   const body = st && (st.done || !done) ? cardHtml(p, st) : `<div class="card"><div class="stem ask">${esc(p.q)}</div><div class="fb ok"><b>${esc(p.c[0])}</b><p class="why">${esc(p.why)}</p></div>${p.no ? rivals(p) : ""}</div>`;
   if (!done) return msg + body;
   const mine = s.links.filter(l => l.a === p.id || l.b === p.id), found = mine.filter(l => S.link[l.id]), loose = mine.filter(l => !S.link[l.id] && S.scn[l.a] && S.scn[l.b]);
   const next = p.opens.filter(id => !S.scn[id]);
-  return `${msg}${body}<div class="card more">${next.length ? `<div><div class="dom">Now on the board</div><div class="row" style="margin-top:6px">${next.map(id => `<button class="btn" data-go="${id}">${esc(SPOT[id].name)}</button>`).join("")}</div></div>` : ""}${found.map(l => `<button class="btn" data-link="${l.id}">⟷ ${esc(l.title)}</button>`).join("")}${loose.map(l => `<p class="loose">Something connects here. ${esc(l.hint)}</p>`).join("")}
-    <div class="row">${answeredN > 1 ? `<button class="btn" id="join">Link it to another spot</button>` : ""}<a class="btn" href="#obj/${p.obj}">Read objective ${p.obj}</a></div></div>`;
+  return `${msg}${body}<div class="card more">${next.length ? `<div><div class="dom">Now on the board</div><div class="row" style="margin-top:6px">${next.map(id => `<button class="btn" data-go="${id}">${esc(SPOT[id].name)}</button>`).join("")}</div></div>` : ""}${found.map(l => `<button class="btn" data-link="${l.id}">⟷ ${esc(l.title)}</button>`).join("")}${loose.map(l => `<p class="loose"><b>This one connects to another answer.</b> Clue: ${esc(l.hint)}</p>`).join("")}
+    <div class="row">${answeredN > 1 ? `<button class="btn ${loose.length ? "pri" : ""}" id="join">Link it to another spot</button>` : ""}<a class="btn" href="#obj/${p.obj}">Read objective ${p.obj}</a></div></div>`;
 }
 
 /* ---------- Pick up where you left off ---------- */

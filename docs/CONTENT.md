@@ -71,6 +71,8 @@ Deep slides go further than the refresher: define each term, show how the pieces
 
 Five per objective: `chk-<obj>-01` to `-05`, `set: "check"`. Two lv 1 and three lv 2 (scenario). Each tests a different topic of the objective. The same field rules and limits as diagnostics apply.
 
+**Best of several** (`best: true`, all lv 2; 1.4, 1.12 and 5.6 so far): every option is a sound step or a true fact, and only priority, or a need stated in the stem, separates them. Best option first, closest rival second. Each `no` says what is good about the option, then what it misses (30 words). The app explains the closest rival even after a right answer. A blind reviewer picks from shuffled options, and any second answer that can be argued means a rewrite.
+
 ## Cards (`content/cards.js`)
 
 Recall cards for the daily set. Exactly 40, at least 3 per domain, at most 2 per objective, at least 5 ordered, none on an objective with a Deep lesson.

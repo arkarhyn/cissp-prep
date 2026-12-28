@@ -91,3 +91,18 @@ test("scene: offered on Today, after the Five and on its objectives, not first",
   w.go("#home"); assert.ok(w.has("#sceneBox")); w.go("#obj/2.6"); assert.match(w.text(), /See it in a scene/); w.go("#obj/4.1"); assert.doesNotMatch(w.text(), /See it in a scene/);
   assert.ok(!world([]).launch().has("#sceneBox"));
 });
+test("scene: a bar offers the first link once both its ends are answered, and links from there", () => {
+  const w = world(base).launch(HASH); solve(w, "laptop-nurse"); assert.ok(!w.has("#pair") && !/Links found/.test(w.text()));
+  solve(w, "laptop-desk"); assert.ok(!w.has("#pair")); solve(w, "laptop-team");
+  assert.match(w.text(), /Two of your answers connect/); assert.match(w.text(), /Links found: 0 of 4/); assert.ok(w.text().includes(SCENE.links[2].hint));
+  w.click("#pair"); tap(w, "laptop-nurse"); tap(w, "laptop-desk"); assert.match(w.text(), /No link between those two/); assert.ok(w.has("#pair"));
+  w.click("#pair").click("#nojoin"); assert.ok(w.has("#pair"));
+  w.click("#pair"); tap(w, "laptop-device"); assert.match(w.text(), /Open that one first/); tap(w, "laptop-team"); tap(w, "laptop-nurse");
+  assert.deepEqual(w.run("S.link"), { "laptop-link-3": true }); assert.match(w.text(), /Links found: 1 of 4/); assert.ok(!w.has("#pair"));
+});
+test("scene: with every spot answered, Today says how many links are left, and none once all are found", () => {
+  const all = IDS.map(i => ev("scn", i, { ok: 1 })), links = SCENE.links.map(l => ev("scn", l.id, { ok: 1 }));
+  assert.match(world([...base, ...all]).launch("#home").go("#home").text(), /4 links between them still to find/);
+  assert.match(world([...base, ...all, ...links.slice(1)]).launch("#home").go("#home").text(), /1 link between them/);
+  assert.ok(!world([...base, ...all, ...links]).launch(HASH).has(".linkbar"));
+});

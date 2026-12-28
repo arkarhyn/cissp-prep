@@ -77,12 +77,12 @@ REFRESH["1.3"] = {
 REFRESH["1.4"] = {
   key: [
     "Cybercrime and data breaches bring legal duties: investigation, evidence handling, and notification of regulators and affected people where laws require it. Legal counsel decides which laws apply and when.",
-    "Intellectual property: copyright protects original expression (such as code and documents); patents protect inventions; trademarks protect brand identifiers; trade secrets protect valuable secrets for as long as they are kept secret.",
+    "Intellectual property: copyright protects original expression (such as code and documents); patents protect inventions for a fixed term, in return for publishing them; trademarks protect brand identifiers; trade secrets protect valuable secrets for as long as they are kept secret.",
     "Software licensing is a legal and security matter. Using more copies than licensed, or breaching license terms, creates liability, and open source licenses carry obligations too.",
     "Import and export controls can restrict moving certain technology, including strong cryptography, across borders. Check them before shipping products or sharing technical data internationally.",
     "Transborder data flow rules limit moving personal data across borders. Know the main privacy laws by name: GDPR (EU), CCPA (California), PIPL (China), POPIA (South Africa).",
     "Privacy laws share common ideas: lawful, limited purpose; data subject rights; protection; and accountability. Details differ by region, so involve legal and privacy staff.",
-    "Contractual obligations (such as PCI DSS with card brands, or customer security clauses) are binding even though they are not statutes. Breaching them can bring penalties and loss of business."
+    "Contractual obligations (such as PCI DSS with card brands, or customer security clauses) are binding even though they are not statutes. Breaching them can bring penalties. When several duties apply, meet each one, shortest deadline first."
   ],
   lens: "The security manager is not the lawyer. ISC2 rewards recognizing that a legal issue exists, involving counsel and privacy staff, and complying, rather than guessing at the law or fixing it technically.",
   traps: [
@@ -285,7 +285,7 @@ REFRESH["1.12"] = {
     "Awareness changes everyday attitudes and habits for all staff with short, frequent messages (posters, reminders, newsletters). Training teaches specific skills for a role. Education builds deeper, broader knowledge for career growth.",
     "A program starts with audience and needs: general staff, privileged users, developers, executives and third parties all face different risks and need role-based content.",
     "Methods include phishing simulations, security champions (volunteers in teams who relay good practice), gamification, workshops and just-in-time tips at the moment of a risky action.",
-    "Review content on a schedule and update it for emerging topics, for example generative AI, blockchain and cryptocurrency scams, so training matches the threats people actually face.",
+    "Give the content an owner, review it on a schedule and update it for emerging topics, for example generative AI, blockchain and cryptocurrency scams, so training matches the threats people actually face.",
     "Measure effectiveness by behavior, not only attendance: phishing report rates, simulation trends, incident counts tied to user error, policy acknowledgments and survey results.",
     "Completion rates show delivery, not learning. If results are flat, change the approach (content, frequency, targeting) rather than repeating it.",
     "Management support and a positive culture matter. People who report mistakes quickly are an asset, so avoid blame that teaches them to hide."
@@ -293,7 +293,7 @@ REFRESH["1.12"] = {
   lens: "ISC2 sees people as a control that must be maintained: targeted, measured, refreshed and backed by leadership. A metric that proves behavior changed beats a metric that proves a course was opened.",
   traps: [
     "Reporting 100 percent training completion as proof of effectiveness: it measures delivery, not behavior.",
-    "Repeating the same annual course when results stall: adjust content, audience and frequency.",
+    "Repeating the same course when results stall, or changing the format blind: first find out who struggles with what, then adjust content, audience and frequency.",
     "Solving a human problem only with another email filter: technology helps, but the program must also change behavior."
   ],
   memo: [

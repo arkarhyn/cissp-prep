@@ -92,7 +92,11 @@ Recall cards for the daily set. Exactly 40, at least 3 per domain, at most 2 per
 
 ## Scenes (`content/scenes.js`)
 
-- A spot follows the card rules above (question alone first, right option first, one defensible answer, 40 words), and its answer is taught in the objective's refresher.
+- A spot is a "best of several" question at exam difficulty. Every option is a sound step, a true fact or a fair claim, and only priority separates them (BEST, FIRST, MOST, or who decides). An option that is plainly wrong gets rewritten.
+- The best option comes first in `c`, its closest rival second. `no` gives three reasons, in order, why each other option ranks lower. Say what is good about it, then what it misses.
+- One defensible best answer still holds: a blind reviewer picks from shuffled options, and any second answer that can be argued means a rewrite.
+- The question stands alone first. The principle behind the answer is taught in the objective's refresher.
+- Limits: question 45 words, option 12, `why` 40, each `no` 30.
 - Its name is a thing in the story, never the term asked for.
 - `at` is its place on the wide board (4 by 3), `ph` on a phone (3 by 4). Once published, places do not change.
 - Links join two spots that are not obviously one topic. The hint never names either answer.

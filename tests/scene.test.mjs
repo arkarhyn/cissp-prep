@@ -25,8 +25,18 @@ test("scene: opens with the four starting spots, and an answer brings up its own
 });
 test("scene: the question stands alone first, and unopened spots are not in the page", () => {
   const w = world(base).launch(HASH); tap(w, "laptop-desk");
-  assert.ok(w.has("#show") && !w.has(".opt")); assert.ok(!w.text().includes("inventory"));
+  assert.ok(w.has("#show") && !w.has(".opt")); assert.ok(!w.text().includes(SCENE.spots.find(p => p.id === "laptop-desk").c[0]));
   for (const p of SCENE.spots.filter(p => !SCENE.start.includes(p.id))) assert.ok(!w.text().includes(p.name), p.id);
+});
+test("scene: feedback ranks the option picked, or the closest rival when right or unknown", () => {
+  const p = SCENE.spots.find(p => p.id === "laptop-device"), says = (w, ix) => w.text().includes(p.no[ix - 1]);
+  for (const pick of [0, 1, 2, 3, null]) {
+    const w = world(base).launch(HASH); tap(w, p.id).click("#show"); assert.match(w.text(), /Pick the best/); assert.ok(![1, 2, 3].some(ix => says(w, ix)));
+    w.click(pick === null ? "#dk" : `.opt[data-ix="${pick}"]`);
+    assert.match(w.text(), pick ? /Why your pick ranks lower/ : /Why the closest rival ranks lower/);
+    const at = [1, 2, 3].map(ix => w.text().indexOf(p.no[ix - 1])); assert.ok(at.every(i => i >= 0));
+    assert.equal(at.indexOf(Math.min(...at)) + 1, pick || 1);
+  }
 });
 test("scene: every order reaches every spot", () => {
   for (let r = 0; r < 25; r++) {
@@ -38,7 +48,7 @@ test("scene: every order reaches every spot", () => {
 test("scene: a reload picks up where it was, and an answered spot cannot be answered twice", () => {
   const w = world(base).launch(HASH); solve(w, "laptop-device"); solve(w, "laptop-key", false); const shown = spots(w), len = w.events.length;
   w.launch(HASH); assert.deepEqual(spots(w), shown);
-  tap(w, "laptop-key"); assert.ok(!w.has(".opt") && !w.has("#show")); assert.match(w.text(), /Dual control/); assert.equal(w.events.length, len);
+  tap(w, "laptop-key"); assert.ok(!w.has(".opt") && !w.has("#show")); assert.match(w.text(), /dual control/); assert.equal(w.events.length, len);
 });
 test("scene: links join only the right pairs, once, either way round", () => {
   const all = IDS.map(i => ev("scn", i, { ok: 1 })), pairs = new Map(SCENE.links.flatMap(l => [[l.a + l.b, l.id], [l.b + l.a, l.id]]));

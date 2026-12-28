@@ -980,14 +980,20 @@ function fiveCard() {
 
 /* ---------- Cards (content/cards.js), shown inside the Five ---------- */
 // The question stands alone first. The options are added to the page only when asked for.
+// Best-of-several questions: why the option picked (or the closest rival) ranks lower, with the rest one tap away.
+function rivals(c, pick) {
+  const first = pick || 1, line = ix => `<p class="rival"><b>${esc(c.c[ix])}</b>${esc(c.no[ix - 1])}</p>`;
+  return `<div class="rivals"><div class="dom">${pick ? "Why your pick ranks lower" : "Why the closest rival ranks lower"}</div>${line(first)}
+    <details><summary>Show why the other two rank lower</summary>${[1, 2, 3].filter(ix => ix !== first).map(line).join("")}</details></div>`;
+}
 function cardHtml(c, a) {
   const tries = `${a.slips} wrong tap${a.slips > 1 ? "s" : ""}: this one comes back tomorrow`;
   return `<div class="card">${c.scene && view === "five" ? `<div class="dom">From ${esc(SCENE[c.scene].title.toLowerCase())}</div>` : ""}<div class="stem ask">${esc(c.q)}</div>
   ${!a.open ? `<p class="muted small">Answer it in your head first.</p><button class="btn pri wide" id="show">Show the options</button>` :
     c.ord ? (a.done ? `<ol class="ordlist">${c.ord.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` :
       `<div class="tiles">${a.order.map(ix => `<button class="tile num ${ix < a.at ? "placed" : ""}" data-ix="${ix}" ${ix < a.at ? "disabled" : ""}>${ix < a.at ? `<i>${ix + 1}</i>` : ""}${esc(c.ord[ix])}</button>`).join("")}</div><p class="small muted" id="ordmsg" role="status">${a.at ? `${a.at} of ${c.ord.length} placed` : "Tap the first one."}</p>`) :
-    `<div class="opts">${a.order.map(ix => `<button class="opt ${a.done ? (ix === 0 ? "right" : ix === a.pick ? "wrong" : "") + (ix === a.pick ? " hit" : "") : ""}" data-ix="${ix}" ${a.done ? "disabled" : ""}>${esc(c.c[ix])}</button>`).join("")}</div>`}
-  ${!a.done ? `<button class="lnk tall" id="dk">I don't know this one</button>` : `<div class="fb ${a.ok ? "ok" : "bad"}"><b>${a.ok ? "Correct" : a.dk ? "Now you've seen it" : c.ord ? tries : "Not this time: this one comes back tomorrow"}</b><p class="why">${esc(c.why)}</p></div>
+    `${c.no && !a.done ? `<p class="muted small">More than one of these makes sense. Pick the best.</p>` : ""}<div class="opts">${a.order.map(ix => `<button class="opt ${a.done ? (ix === 0 ? "right" : ix === a.pick ? "wrong" : "") + (ix === a.pick ? " hit" : "") : ""}" data-ix="${ix}" ${a.done ? "disabled" : ""}>${esc(c.c[ix])}</button>`).join("")}</div>`}
+  ${!a.done ? `<button class="lnk tall" id="dk">I don't know this one</button>` : `<div class="fb ${a.ok ? "ok" : "bad"}"><b>${a.ok ? "Correct" : a.dk ? "Now you've seen it" : c.ord ? tries : "Not this time: this one comes back tomorrow"}</b><p class="why">${esc(c.why)}</p></div>${c.no ? rivals(c, a.pick) : ""}
     ${!a.ok && !a.dk ? whyRow(a.ev) : ""}`}
   </div>`;
 }
@@ -1087,7 +1093,7 @@ function sceneSide(s) {
   if (!SC.pick) return `<div class="card"><p style="margin:0">${sceneDone(s) ? "You have been through all of this one. Tap anything to look again." : answeredN ? "Tap anything that looks interesting." : "Start wherever you like. Each answer brings up more of the story."}</p></div>`;
   const p = SPOT[SC.pick], a = S.scn[p.id], st = SC.st[p.id], done = !!a;
   // Answered on this visit: the card with its options. Earlier, or on another device: the question and its answer.
-  const body = st && (st.done || !done) ? cardHtml(p, st) : `<div class="card"><div class="stem ask">${esc(p.q)}</div><div class="fb ok"><b>${esc(p.c[0])}</b><p class="why">${esc(p.why)}</p></div></div>`;
+  const body = st && (st.done || !done) ? cardHtml(p, st) : `<div class="card"><div class="stem ask">${esc(p.q)}</div><div class="fb ok"><b>${esc(p.c[0])}</b><p class="why">${esc(p.why)}</p></div>${p.no ? rivals(p) : ""}</div>`;
   if (!done) return msg + body;
   const mine = s.links.filter(l => l.a === p.id || l.b === p.id), found = mine.filter(l => S.link[l.id]), loose = mine.filter(l => !S.link[l.id] && S.scn[l.a] && S.scn[l.b]);
   const next = p.opens.filter(id => !S.scn[id]);

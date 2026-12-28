@@ -182,9 +182,10 @@ if (fs.existsSync(path.join(cdir, "scenes.js"))) {
     for (const p of s.spots) {
       if (!new RegExp(`^${s.id}-[a-z]+$`).test(p.id)) err(p.id, "id must be the scene id, a hyphen and lowercase letters");
       if (!objIds.has(p.obj)) err(p.id, `unknown objective "${p.obj}"`);
-      [p.name, p.q, p.why, ...p.c].forEach(text);
-      if (words(p.q) > 40 || words(p.why) > 40) err(p.id, "question and why are at most 40 words");
-      if (p.c.length !== 4 || new Set(p.c.map(x => x.toLowerCase())).size !== 4 || p.c.some(x => words(x) > 10)) err(p.id, "needs 4 different options of at most 10 words");
+      [p.name, p.q, p.why, ...p.c, ...(p.no || [])].forEach(text);
+      if (!Array.isArray(p.no) || p.no.length !== 3 || p.no.some(x => words(x) > 30)) err(p.id, "no needs 3 reasons of at most 30 words, one per other option");
+      if (words(p.q) > 45 || words(p.why) > 40) err(p.id, "question is at most 45 words, why at most 40");
+      if (p.c.length !== 4 || new Set(p.c.map(x => x.toLowerCase())).size !== 4 || p.c.some(x => words(x) > 12)) err(p.id, "needs 4 different options of at most 12 words");
       if ((p.name + " " + p.q).toLowerCase().includes(p.c[0].toLowerCase())) err(p.id, "the name or question contains the answer");
       if (p.c[0].length > Math.max(...p.c.slice(1).map(x => x.length))) longest++;
       for (const id of p.opens) if (!by.has(id)) err(p.id, `opens unknown spot "${id}"`);

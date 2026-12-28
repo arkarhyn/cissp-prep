@@ -255,6 +255,8 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 .spot.on,.spot.from,.spot.end{outline:3px solid var(--accent);outline-offset:1px}
 .spot.off{opacity:.45}
 .scene #side .card:first-child{margin-top:0}
+.rivals{margin-top:14px}.rival{margin:6px 0 10px}.rival b{display:block}
+.rivals summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--accent);text-decoration:underline}
 .scene .more{display:grid;gap:10px}
 .scene .more>.btn{justify-content:flex-start;text-align:left}
 .loose{margin:0;padding-left:12px;border-left:3px solid var(--link)}

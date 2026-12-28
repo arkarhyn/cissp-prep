@@ -90,6 +90,13 @@ Recall cards for the daily set. Exactly 40, at least 3 per domain, at most 2 per
 - Limits: question and `why` 40 words, option 10, step 4. The right option is the longest in at most 40% of cards.
 - `tools/card-rules.mjs` checks what a script can. Two separate reviewers do the rest: one checks facts and the refresher line, one sees only the question and shuffled options.
 
+## Scenes (`content/scenes.js`)
+
+- A spot follows the card rules above (question alone first, right option first, one defensible answer, 40 words), and its answer is taught in the objective's refresher.
+- Its name is a thing in the story, never the term asked for.
+- `at` is its place on the wide board (4 by 3), `ph` on a phone (3 by 4). Once published, places do not change.
+- Links join two spots that are not obviously one topic. The hint never names either answer.
+
 ## Sequences (`data/sequences.js`)
 
 Only processes with one order that ISC2, NIST or an RFC publishes; name it in `src` and `note`. Four to ten steps, in the right order. `s` is the step's name (6 words max); `d` is the clue shown in Guided, and in Learn before the steps are covered and after a miss (18 words max). A clue must fit its own step and no other, and must not contain the step's name. A separate reviewer checks order and clues against the source.

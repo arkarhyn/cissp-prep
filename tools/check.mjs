@@ -167,6 +167,35 @@ if (fs.existsSync(path.join(cdir, "cards.js"))) {
   for (const [w, m] of checkCards(cards, { objIds, domains: O.domains.map(d => String(d.n)), deep: new Set(Object.keys(ctx.DEEP)), full })) err(w, m);
 } else if (full) err("content/cards.js", "missing");
 
+// Click-through scenes (content/scenes.js): card-shaped spots, fixed places, every spot reachable, real links.
+if (fs.existsSync(path.join(cdir, "scenes.js"))) {
+  for (const s of vm.runInContext("SCENES", ctx)) {
+    const w = "SCENE " + s.id, by = new Map(s.spots.map(p => [p.id, p])), text = t => { if (typeof t !== "string" || !t.trim()) err(w, "missing text"); else if (/\u2014|\u2013|\s-\s/.test(t)) err(w, "dash used as a clause separator: " + t.slice(0, 40)); };
+    if (!/^[a-z]+$/.test(s.id)) err(w, "id must be lowercase letters");
+    [s.title, s.intro].forEach(text);
+    if (by.size !== s.spots.length) err(w, "duplicate spot id");
+    for (const [k, cols, rows] of [["at", 4, 3], ["ph", 3, 4]]) {
+      if (new Set(s.spots.map(p => p[k].join())).size !== s.spots.length) err(w, `two spots share a place (${k})`);
+      for (const p of s.spots) if (!(p[k][0] >= 1 && p[k][0] <= cols && p[k][1] >= 1 && p[k][1] <= rows)) err(p.id, `${k} is off the board`);
+    }
+    let longest = 0;
+    for (const p of s.spots) {
+      if (!new RegExp(`^${s.id}-[a-z]+$`).test(p.id)) err(p.id, "id must be the scene id, a hyphen and lowercase letters");
+      if (!objIds.has(p.obj)) err(p.id, `unknown objective "${p.obj}"`);
+      [p.name, p.q, p.why, ...p.c].forEach(text);
+      if (words(p.q) > 40 || words(p.why) > 40) err(p.id, "question and why are at most 40 words");
+      if (p.c.length !== 4 || new Set(p.c.map(x => x.toLowerCase())).size !== 4 || p.c.some(x => words(x) > 10)) err(p.id, "needs 4 different options of at most 10 words");
+      if ((p.name + " " + p.q).toLowerCase().includes(p.c[0].toLowerCase())) err(p.id, "the name or question contains the answer");
+      if (p.c[0].length > Math.max(...p.c.slice(1).map(x => x.length))) longest++;
+      for (const id of p.opens) if (!by.has(id)) err(p.id, `opens unknown spot "${id}"`);
+    }
+    if (longest / s.spots.length > 0.4) err(w, `the right option is the longest in ${longest}/${s.spots.length} spots (max 40%)`);
+    const seen = new Set(), todo = [...s.start]; while (todo.length) { const id = todo.pop(); if (seen.has(id)) continue; seen.add(id); if (by.has(id)) todo.push(...by.get(id).opens); else err(w, `starts with unknown spot "${id}"`); }
+    for (const id of by.keys()) if (!seen.has(id)) err(id, "can never be reached");
+    for (const l of s.links) { [l.title, l.hint, l.text].forEach(text); if (!by.has(l.a) || !by.has(l.b) || l.a === l.b) err(l.id, "needs two different spots"); if (words(l.text) > 40) err(l.id, "text is at most 40 words"); }
+  }
+} else if (full) err("content/scenes.js", "missing");
+
 // Sequence drills (data/sequences.js): steps in the right order, each with a clue.
 if (fs.existsSync(path.join(root, "data/sequences.js"))) {
   const seqs = vm.runInContext(fs.readFileSync(path.join(root, "data/sequences.js"), "utf8") + "\n;SEQUENCES;", ctx, { filename: "data/sequences.js" });

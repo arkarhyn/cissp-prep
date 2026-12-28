@@ -239,3 +239,37 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 .five .btn.wide{min-height:52px}
 .five .qhead a{display:inline-flex;align-items:center}
 .five .qhead{align-items:center}
+/* Scenes: a board of spots that keep their places, with the card beside it (under it on a phone) */
+.scene .intro{font-size:17px;margin:4px 0 12px}
+.stage{display:grid;gap:16px;align-items:start}
+.board{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,72px);background:var(--soft);border:1px solid var(--line);border-radius:var(--r)}
+.board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.board svg.at{display:none}
+.board path{fill:none;stroke:var(--accent);stroke-width:2.5;opacity:.7;vector-effect:non-scaling-stroke}
+.board path.hot{stroke-width:4;opacity:1}
+.spot{position:relative;grid-column:var(--pc);grid-row:var(--pr);margin:5px;padding:4px 6px;min-width:0;border:2px dashed var(--link);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.spot:hover{border-color:var(--accent)}
+.spot small{margin-top:3px;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.spot.got{border:2px solid var(--ok);background:var(--okbg)}.spot.got small{color:var(--ok)}
+.spot.slip{border:2px solid var(--weak)}
+.spot.on,.spot.from,.spot.end{outline:3px solid var(--accent);outline-offset:1px}
+.spot.off{opacity:.45}
+.scene #side .card:first-child{margin-top:0}
+.scene .more{display:grid;gap:10px}
+.scene .more>.btn{justify-content:flex-start;text-align:left}
+.loose{margin:0;padding-left:12px;border-left:3px solid var(--link)}
+@media (min-width:760px){
+  .stage{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+  .board{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,112px);position:sticky;top:70px}
+  .board svg.at{display:block}.board svg.ph{display:none}
+  .spot{grid-column:var(--c);grid-row:var(--r);margin:9px 7px;font-size:15px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .spot.hit{animation:spothit .7s ease-out}
+  .spot.fresh{animation:spotnew .5s .25s ease-out backwards,spotping 1.1s .75s 2}
+  .board path.hot{animation:linkdraw .9s ease-out}
+}
+@keyframes spothit{0%{transform:scale(1.08);background:var(--accent)}}
+@keyframes spotnew{0%{opacity:0;transform:scale(.6)}}
+@keyframes spotping{40%{box-shadow:0 0 0 7px color-mix(in srgb,var(--link) 45%,transparent)}}
+@keyframes linkdraw{0%{opacity:0;stroke-width:12}}

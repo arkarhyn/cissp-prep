@@ -56,6 +56,14 @@ Ideas carried over from a checklist trainer: feedback where you tapped, a guided
 - **Time per answer** is saved quietly as `x.ms` on `ans` and `card` events and shown nowhere.
 - Planned: a mistake log page, once there are tags to read.
 
+### 5c. Scenes (first one built as a sample)
+A story to click through in any order, beside the study material and never instead of it. `content/scenes.js`, page `#scene/<id>`.
+- Twelve spots with fixed places, four open at the start. Each asks one recall question; answering brings up the spots it leads to. Unopened spots are not shown or counted.
+- Two answered spots can be linked. A right pair draws a line and explains itself; a wrong pair gets one neutral line.
+- Offered on Today, on the Five's end screen and on the objectives it touches. The launch still goes to the Five.
+- Answers and links are `scn` events, an extra kind the deployed sync script already takes. They never touch placement, Studied, Checked, Retained or the miss list. A missed spot joins the Five on the card schedule; a spot answered right does not.
+- **Before building more:** a week after first use, 6 questions on the scene and 6 on a similar topic studied the usual way. More scenes only if the scene scores better and the learner felt like opening it.
+
 ### 6. Quizzes and mocks (planned)
 Quiz by objective, domain, mixed, weak spots, missed before. Item kinds: single best answer, ordering, matching. Mocks: Full (125 items, 3 h), Half (60, 90 min), Domain sprint, sampled by domain weight from the held-out pool.
 Readiness rule: two full mocks on unseen items at 75%+, every domain 70%+ over the last 30 days, 90% of objectives Retained.
@@ -74,6 +82,7 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P2 | Refresher for all objectives, Deep tier weakest first, checks, test-out, Today session | Built (Deep tier: weakest objectives so far) |
 | P2b | Drills, Recall mode, resume, sequences (first three) | Built |
 | P3a | The Five, 40 scheduled cards, mistake tags, time per answer | Built |
+| P3s | First scene (the stolen laptop), then the one-week comparison | Sample built, waiting for the learner's verdict |
 | P3b | Mistake log page and more cards, after the app has been used on 5 separate days | |
 | P4 | Mock pool and engine, readiness gauge | |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |

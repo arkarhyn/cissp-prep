@@ -36,6 +36,12 @@ const gapsFor = id => (HAS_BOOK && GAPS[id]) || [];
 const secs = s => String(s).split(":").reduce((a, x) => a * 60 + Number(x), 0);
 const fmtLen = s => { const m = Math.round((typeof s === "number" ? s : secs(s)) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`; };
 
+// Click-through scenes (content/scenes.js). A spot has the shape of a recall card.
+const SCENE = Object.fromEntries(SCENES.map(s => [s.id, s]));
+const SPOTS = SCENES.flatMap(s => s.spots.map(p => Object.assign({ kind: "scn", scene: s.id }, p)));
+const SPOT = Object.fromEntries(SPOTS.map(p => [p.id, p]));
+const LINK = Object.fromEntries(SCENES.flatMap(s => s.links.map(l => [l.id, l])));
+
 /* ---------- Storage ---------- */
 const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v1";
 // Kept on this device only, never synced: a quiz and a lesson in progress, the Recall toggle, sequence runs.
@@ -58,7 +64,7 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 const dayKey = at => { const d = at ? new Date(at) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {}, card: {}, why: {}, day: {} };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {}, card: {}, why: {}, day: {}, scn: {}, link: {} };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
@@ -69,6 +75,7 @@ function derive() {
       case "top": S.top[e.i] = e.v; break;
       case "ch": S.ch[e.i] = e.v; break;
       case "card": trackCard(e); break;
+      case "scn": trackSpot(e); break;
       case "why": S.why[e.t] = { v: e.v, at: e.at }; break;
       case "day": S.day[e.i] = true; break;
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
@@ -94,6 +101,15 @@ function trackCard(e) {
   if (!e.ok) { c.lvl = 0; c.due = addDays(e.at, 1); }
   else if (dayKey(e.at) >= c.due) { c.due = addDays(e.at, CARD_STEPS[Math.min(c.lvl, CARD_STEPS.length - 1)]); c.lvl++; }
   c.at = e.at; S.card[e.i] = c;
+}
+// A scene answer (kind scn) is a click-through, not proof: it touches nothing but the scene and, after a miss,
+// the card schedule. A link found between two spots is a scn event too.
+function trackSpot(e) {
+  if (LINK[e.i]) { S.link[e.i] = true; return; }
+  if (!SPOT[e.i]) return; // from a newer version of the site
+  const p = S.scn[e.i] || { slip: false };
+  p.ok = !!e.ok; if (!e.ok) p.slip = true;
+  S.scn[e.i] = p; trackCard(e);
 }
 // A check attempt is one run through an objective's items: it ends when all are answered, and a
 // repeated item starts a new one. Derived from the answers alone, so no new sync kind is needed.
@@ -179,7 +195,7 @@ function weightedSplit() {
 /* ---------- Sync with the Google Sheet ---------- */
 let flushing = false, flushTimer = 0, syncState = "local", syncMsg = "";
 // Kinds the first sync script would drop. They wait on the device until the script reports api 2.
-const NEEDS_API2 = new Set(["card", "why", "day"]);
+const NEEDS_API2 = new Set(["card", "why", "day", "scn"]);
 const held = e => API < 2 && NEEDS_API2.has(e.k);
 const pending = () => EV.filter(e => !ACKED.has(e.id) && !REFUSED.has(e.id) && !held(e));
 function setApi(j) { const v = Number(j.api) || 1; if (v !== API) { API = v; lsSet(API_KEY, API); } }
@@ -308,7 +324,7 @@ function route() {
   const [v, a, b] = h.split("/");
   clearInterval(seqTimer);
   view = v || "home";
-  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", five: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", five: "home", scene: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -325,6 +341,7 @@ function route() {
     case "misses": return renderDiag("miss");
     case "seq": return SEQ[a] ? renderSeq(SEQ[a], b) : renderDrills();
     case "five": return renderFive();
+    case "scene": return SCENE[a] ? renderScene(a, b) : renderHome();
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -362,6 +379,7 @@ function renderHome() {
       ${b.answered ? ` <a class="btn" href="#results">See results so far</a>` : ""}</div>`;
   }
   html += resumeCard();
+  if (EV.length) html += sceneCard();
   if (EV.length) html += sessionCard();
   html += drillsCard();
   html += `<div class="grid2">
@@ -823,15 +841,15 @@ function renderSeqDone(seq, run) {
 // While the diagnostic is unfinished: 3 of its questions, 1 miss, 1 card. After that: 3 cards, 2 misses.
 // Short pools are filled from the others, then from questions already met in Studied objectives.
 const FIVE_N = 5;
-const CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
+const CARD = Object.fromEntries(CARDS.concat(SPOTS).map(c => [c.id, c])); // a missed spot is asked again like a card
 const cardOpen = c => { const p = place(c.obj).p; return S.st[c.obj] === 1 || p === "strong" || p === "rusty"; };
 // One from each group in turn, so objectives mix.
 function deal(groups) { const out = []; for (let r = 0; groups.some(g => r < g.length); r++) for (const g of groups) if (r < g.length) out.push(g[r]); return out; }
 const byObj = list => Object.values(list.reduce((m, x) => { (m[x.obj] = m[x.obj] || []).push(x); return m; }, {}));
-// Due cards, the oldest due first, then cards never seen. A card is never offered before its due date.
+// Due cards, the oldest due first, then cards never seen. A scene spot joins only once it has been missed. A card is never offered before its due date.
 function cardItems() {
   const today = dayKey(), open = deal(byObj(shuffle(CARDS.filter(cardOpen))));
-  const due = open.filter(c => S.card[c.id] && S.card[c.id].due <= today).sort((a, b) => S.card[a.id].due.localeCompare(S.card[b.id].due));
+  const due = open.concat(SPOTS.filter(c => S.scn[c.id] && S.scn[c.id].slip)).filter(c => S.card[c.id] && S.card[c.id].due <= today).sort((a, b) => S.card[a.id].due.localeCompare(S.card[b.id].due));
   return due.concat(open.filter(c => !S.card[c.id]));
 }
 const lastAt = (t, id) => (t === "c" ? (S.card[id] || {}).at : S.seen[id]) || 0;
@@ -948,6 +966,7 @@ function fiveEnd() {
   const log = ENDED.log, right = log.filter(x => x.ok).length;
   app.innerHTML = `<div class="five"><h1>Done for today ✓</h1><div class="card hl"><div class="big">${right}<span class="muted" style="font-size:18px"> / ${log.length} right</span></div>
   <ul class="olist">${log.map(x => { const o = OBJ[(x.t === "c" ? CARD : QUESTION)[x.id].obj]; return `<li><a href="#obj/${o.id}"><span class="pill ${x.ok ? "pl-strong" : "pl-weak"}">${x.ok ? "✓ Right" : "✗ Missed"}</span><span class="t">${o.id} ${esc(o.title)}</span></a></li>`; }).join("")}</ul></div>
+  ${sceneCard()}
   <div class="row">${fiveItems().length ? `<button class="btn" id="fiveGo">Five more</button>` : ""}<a class="btn" href="#home">Today</a></div></div>`;
   const more = $("#fiveGo", app); if (more) more.onclick = goFive;
 }
@@ -963,7 +982,7 @@ function fiveCard() {
 // The question stands alone first. The options are added to the page only when asked for.
 function cardHtml(c, a) {
   const tries = `${a.slips} wrong tap${a.slips > 1 ? "s" : ""}: this one comes back tomorrow`;
-  return `<div class="card"><div class="stem ask">${esc(c.q)}</div>
+  return `<div class="card">${c.scene && view === "five" ? `<div class="dom">From ${esc(SCENE[c.scene].title.toLowerCase())}</div>` : ""}<div class="stem ask">${esc(c.q)}</div>
   ${!a.open ? `<p class="muted small">Answer it in your head first.</p><button class="btn pri wide" id="show">Show the options</button>` :
     c.ord ? (a.done ? `<ol class="ordlist">${c.ord.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` :
       `<div class="tiles">${a.order.map(ix => `<button class="tile num ${ix < a.at ? "placed" : ""}" data-ix="${ix}" ${ix < a.at ? "disabled" : ""}>${ix < a.at ? `<i>${ix + 1}</i>` : ""}${esc(c.ord[ix])}</button>`).join("")}</div><p class="small muted" id="ordmsg" role="status">${a.at ? `${a.at} of ${c.ord.length} placed` : "Tap the first one."}</p>`) :
@@ -972,35 +991,109 @@ function cardHtml(c, a) {
     ${!a.ok && !a.dk ? whyRow(a.ev) : ""}`}
   </div>`;
 }
-function bindCard(c, a) {
+// `on` says what to do after a change: the Five by default, or the scene the spot sits in.
+function bindCard(c, a, on = { save: saveFive, draw: drawFive, end: ok => fiveLog({ t: "c", id: c.id }, ok) }) {
   if (a.done) { bindWhy(c.id, a.ev); return; }
   const end = ok => {
     a.done = a.open = true; a.ok = ok;
-    a.ev = addEv("card", c.id, { ok: ok ? 1 : 0, x: { ms: msSince(a.shown) } }).id;
-    fiveLog({ t: "c", id: c.id }, ok);
+    a.ev = addEv(c.kind || "card", c.id, { ok: ok ? 1 : 0, x: { ms: msSince(a.shown) } }).id;
+    on.end(ok);
   };
-  const show = $("#show", app); if (show) show.onclick = () => { a.open = true; saveFive(); drawFive(); };
+  const show = $("#show", app); if (show) show.onclick = () => { a.open = true; on.save(); on.draw(); };
   $("#dk", app).onclick = () => { a.dk = true; end(false); };
   $$(".opt", app).forEach(b => b.onclick = () => { a.pick = Number(b.dataset.ix); end(a.pick === 0); });
   $$(".tile", app).forEach(b => b.onclick = () => {
     const ix = Number(b.dataset.ix);
     if (ix !== a.at) {
-      a.slips++; saveFive();
+      a.slips++; on.save();
       b.classList.remove("bad"); void b.offsetWidth; b.classList.add("bad"); setTimeout(() => b.classList.remove("bad"), 900);
       $("#ordmsg", app).textContent = `${c.ord[ix]} comes later. ${a.at ? "What follows " + c.ord[a.at - 1] + "?" : "What comes first?"}`; return;
     }
     a.at++;
-    if (a.at === c.ord.length) end(!a.slips); else { saveFive(); drawFive(); }
+    if (a.at === c.ord.length) end(!a.slips); else { on.save(); on.draw(); }
   });
 }
 // Enter where no options are on screen; the quiz keys above cover the rest. If they took this press and
 // drew the next item, it must not count again here.
 document.addEventListener("keydown", e => {
-  if (e.defaultPrevented || view !== "five" || $(".opts", app) || e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.defaultPrevented || !["five", "scene"].includes(view) || $(".opts", app) || e.key !== "Enter" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.closest && e.target.closest("a,button")) return;
   const b = $("#show", app) || $("#next", app);
   if (b) { e.preventDefault(); b.click(); }
 });
+
+/* ---------- Scenes (content/scenes.js): click through a story in any order ---------- */
+// Which spots show depends only on what has been answered, so every device agrees.
+function sceneOpen(s) { const on = new Set(s.start); for (const p of s.spots) if (S.scn[p.id]) for (const id of p.opens) on.add(id); return on; }
+const begun = s => s.spots.some(p => S.scn[p.id]);
+const sceneDone = s => s.spots.every(p => S.scn[p.id]) && s.links.every(l => S.link[l.id]);
+function sceneCard() {
+  const s = SCENES.find(s => !sceneDone(s)); if (!s) return "";
+  return `<div class="card" id="sceneBox"><div class="spread"><div class="grow"><h2 style="margin:0">${esc(s.title)}</h2><p class="small muted" style="margin:2px 0 0">${begun(s) ? "Pick up anywhere you like." : "A story to click through, in any order."}</p></div><a class="btn" href="#scene/${s.id}">${begun(s) ? "Go back in" : "Look around"}</a></div></div>`;
+}
+function sceneFor(id) {
+  return SCENES.filter(s => s.spots.some(p => p.obj === id)).map(s => `<div class="card"><div class="spread"><div class="grow"><b>See it in a scene</b><div class="small muted">${esc(s.title)}</div></div><a class="btn sm" href="#scene/${s.id}">Open the scene</a></div></div>`).join("");
+}
+let SC = null; // the scene on screen: the spot picked, its card, and a link being made. Answers live in the log.
+function renderScene(id) {
+  RUN = null;
+  if (!SC || SC.id !== id) SC = { id, pick: null, st: {}, from: null, link: null, msg: "", fresh: [], hit: null };
+  drawScene();
+}
+function drawScene() {
+  const s = SCENE[SC.id], open = sceneOpen(s), at = p => `--c:${p.at[0]};--r:${p.at[1]};--pc:${p.ph[0]};--pr:${p.ph[1]}`;
+  const line = (l, k) => { const [x1, y1, x2, y2] = [SPOT[l.a][k], SPOT[l.b][k]].flatMap(([c, r]) => [(c - 0.5) * 100, (r - 0.5) * 100]);
+    return `<path class="${SC.link === l.id ? "hot" : ""}" d="M${x1} ${y1}Q${(x1 + x2) / 2 - (y2 - y1) * 0.22} ${(y1 + y2) / 2 + (x2 - x1) * 0.22} ${x2} ${y2}"/>`; };
+  const lines = (k, w, h) => `<svg class="${k}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">${s.links.filter(l => S.link[l.id]).map(l => line(l, k)).join("")}</svg>`;
+  const ends = SC.link ? [LINK[SC.link].a, LINK[SC.link].b] : [];
+  const spot = p => { const a = S.scn[p.id], cls = [a ? (a.ok ? "got" : "slip") : "new", p.id === SC.pick ? "on" : "", SC.from === p.id ? "from" : "", ends.includes(p.id) ? "end" : "", SC.fresh.includes(p.id) ? "fresh" : "", SC.hit === p.id ? "hit" : "", (SC.from && !a) || (SC.link && !ends.includes(p.id)) ? "off" : ""].filter(Boolean).join(" ");
+    return `<button class="spot ${cls}" data-spot="${p.id}" style="${at(p)}" aria-pressed="${p.id === SC.pick}"><span>${esc(p.name)}</span>${a ? `<small>${a.ok ? "✓ Got it" : "↺ Coming back"}</small>` : ""}</button>`; };
+  app.innerHTML = `<div class="scene five"><div class="qhead"><a href="#home">Today</a><span>${esc(s.title)}</span></div>
+  <p class="intro">${esc(s.intro)}</p>
+  <div class="stage"><div class="board" role="group" aria-label="${esc(s.title)}">${lines("at", 400, 300)}${lines("ph", 300, 400)}${s.spots.filter(p => open.has(p.id)).map(spot).join("")}</div>
+  <div id="side" aria-live="polite">${sceneSide(s)}</div></div></div>`;
+  SC.fresh = []; SC.hit = null;
+  $$("[data-spot]", app).forEach(b => b.onclick = () => tapSpot(b.dataset.spot));
+  $$("[data-go]", app).forEach(b => b.onclick = () => tapSpot(b.dataset.go));
+  $$("[data-link]", app).forEach(b => b.onclick = () => { SC.link = b.dataset.link; SC.pick = null; SC.msg = ""; drawScene(); showSide(); });
+  const p = SC.pick && SPOT[SC.pick], st = p && SC.st[p.id];
+  if (st) bindCard(p, st, { save() {}, draw: () => { drawScene(); showSide(); }, end: () => {
+    const now = sceneOpen(s); SC.fresh = [...now].filter(id => !open.has(id)); SC.hit = p.id; drawScene(); showSide();
+  } });
+  const j = $("#join", app); if (j) j.onclick = () => { SC.from = SC.pick; SC.link = null; SC.msg = ""; drawScene(); };
+  const x = $("#nojoin", app); if (x) x.onclick = () => { SC.from = null; drawScene(); };
+}
+// On a phone the card sits under the board: bring it into view, but never scroll when it already is.
+function showSide() { const e = $("#side", app); if (e && e.scrollIntoView && matchMedia("(max-width: 759px)").matches) e.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
+function tapSpot(id) {
+  if (SC.from) {
+    const a = SC.from; SC.from = null;
+    if (id !== a) {
+      if (!S.scn[id]) { SC.from = a; SC.msg = "Open that one first, then link it."; return drawScene(); }
+      const l = SCENE[SC.id].links.find(l => (l.a === a && l.b === id) || (l.a === id && l.b === a));
+      if (l) { if (!S.link[l.id]) addEv("scn", l.id, { ok: 1 }); SC.link = l.id; SC.pick = null; SC.msg = ""; drawScene(); return showSide(); }
+      SC.msg = "No link between those two.";
+    }
+    return drawScene();
+  }
+  SC.pick = id; SC.link = null; SC.msg = "";
+  if (!S.scn[id] && !SC.st[id]) SC.st[id] = Object.assign(cardNew(SPOT[id]), { shown: Date.now() });
+  drawScene(); showSide();
+}
+function sceneSide(s) {
+  const answeredN = s.spots.filter(p => S.scn[p.id]).length, msg = SC.msg ? `<p class="gapnote" role="status">${esc(SC.msg)}</p>` : "";
+  if (SC.from) return `<div class="card hl"><p style="margin:0 0 10px">Tap the spot you think connects to <b>${esc(SPOT[SC.from].name)}</b>.</p>${msg}<button class="btn" id="nojoin">Never mind</button></div>`;
+  if (SC.link) { const l = LINK[SC.link]; return `<div class="card"><div class="dom">Linked</div><h2 style="margin:4px 0 6px">${esc(l.title)}</h2><p>${esc(l.text)}</p><div class="row">${[l.a, l.b].map(id => `<button class="btn" data-go="${id}">${esc(SPOT[id].name)}</button>`).join("")}</div></div>`; }
+  if (!SC.pick) return `<div class="card"><p style="margin:0">${sceneDone(s) ? "You have been through all of this one. Tap anything to look again." : answeredN ? "Tap anything that looks interesting." : "Start wherever you like. Each answer brings up more of the story."}</p></div>`;
+  const p = SPOT[SC.pick], a = S.scn[p.id], st = SC.st[p.id], done = !!a;
+  // Answered on this visit: the card with its options. Earlier, or on another device: the question and its answer.
+  const body = st && (st.done || !done) ? cardHtml(p, st) : `<div class="card"><div class="stem ask">${esc(p.q)}</div><div class="fb ok"><b>${esc(p.c[0])}</b><p class="why">${esc(p.why)}</p></div></div>`;
+  if (!done) return msg + body;
+  const mine = s.links.filter(l => l.a === p.id || l.b === p.id), found = mine.filter(l => S.link[l.id]), loose = mine.filter(l => !S.link[l.id] && S.scn[l.a] && S.scn[l.b]);
+  const next = p.opens.filter(id => !S.scn[id]);
+  return `${msg}${body}<div class="card more">${next.length ? `<div><div class="dom">Now on the board</div><div class="row" style="margin-top:6px">${next.map(id => `<button class="btn" data-go="${id}">${esc(SPOT[id].name)}</button>`).join("")}</div></div>` : ""}${found.map(l => `<button class="btn" data-link="${l.id}">⟷ ${esc(l.title)}</button>`).join("")}${loose.map(l => `<p class="loose">Something connects here. ${esc(l.hint)}</p>`).join("")}
+    <div class="row">${answeredN > 1 ? `<button class="btn" id="join">Link it to another spot</button>` : ""}<a class="btn" href="#obj/${p.obj}">Read objective ${p.obj}</a></div></div>`;
+}
 
 /* ---------- Pick up where you left off ---------- */
 function lessonPlaces() {
@@ -1202,6 +1295,7 @@ function renderObj(id) {
   <div class="card"><div class="spread"><h2 style="margin:0">Progress</h2><button class="btn sm ${S.st[id] === 1 ? "on" : ""}" id="studied">${S.st[id] === 1 ? "Studied ✓" : "Mark studied"}</button></div>
     <div class="state" style="margin-top:10px">${objStates(id).map(s => `<span class="${s.on ? "on" : ""}">${s.k}</span>`).join("")}</div></div>
   <div id="learn"></div>
+  ${sceneFor(id)}
   ${checkCard(id, pl)}
   ${listenCard(id)}
   <div class="card"><h2 style="margin-top:0">Topics</h2><p class="small muted">Tick each one once you could explain it.</p>
@@ -1291,7 +1385,7 @@ function renderSettings() {
   wipe.onclick = () => {
     if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
     [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY].forEach(k => localStorage.removeItem(k));
-    EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
+    EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; SC = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }
 

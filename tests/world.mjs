@@ -54,7 +54,7 @@ export class World {
     const listen = { addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); } };
     const location = { hash, protocol: "file:", hostname: "", search: "", pathname: "/", href: "file:///" };
     const ctx = {
-      console, crypto: globalThis.crypto, URL, Date: FakeDate, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, navigator: {}, scrollTo() {}, location,
+      console, crypto: globalThis.crypto, URL, Date: FakeDate, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, navigator: {}, scrollTo() {}, matchMedia: () => ({ matches: false }), location,
       history: { replaceState: (_, __, h) => { location.hash = h[0] === "#" ? h : ""; } },
       localStorage: { getItem: k => (w.mem.has(k) ? w.mem.get(k) : null), setItem: (k, v) => w.mem.set(k, String(v)), removeItem: k => w.mem.delete(k) },
       fetch: async (url, o) => { await new Promise(r => setImmediate(r)); if (!w.server) throw new Error("offline"); const j = o ? w.server.post(...(b => (w.sent.push(b.events), [b.events, b.key]))(JSON.parse(o.body))) : w.server.get(decodeURIComponent(/key=([^&]*)/.exec(url)[1])); return { json: async () => JSON.parse(JSON.stringify(j)) }; },

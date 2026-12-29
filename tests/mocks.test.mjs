@@ -339,3 +339,10 @@ test("versions: a version 1 result still draws the same after a made-up version 
   // A version this copy of the site has not got yet is named, not guessed at.
   const newer = world({ events: sat("full-1", NOW - DAY, 100, { v: 9 }) }).launch("#mocks"); assert.match(newer.text(), /newer version/); assert.match(newer.go("#mockres/" + results(newer)[0].id).text(), /newer version/);
 });
+// The shipped forms. If this fails, a published form changed: add a new version beside it, never edit the old one.
+const PINS = { "full-1 v1": "e481f20761813f79", "full-2 v1": "c913620158491eef", "half-1 v1": "cd0f280afba5a3e5" };
+test("versions: every shipped form matches its pin", () => {
+  const w = new World().launch(), q = w.run("MOCKQ"), forms = w.run("FORMS"), got = {};
+  for (const f of forms) for (const v of Object.keys(f.vs)) got[`${f.id} v${v}`] = pin(f.vs[v], q);
+  assert.deepEqual(got, PINS);
+});

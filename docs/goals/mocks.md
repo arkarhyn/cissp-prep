@@ -93,7 +93,14 @@ Adaptive testing, domain sprints, ordering and matching items, more forms, new l
 - No new item in the top bar: the line on Today and the resume card lead to Mocks.
 - Forms show items in their fixed order, domains mixed. Only the options are shuffled per sitting.
 - The bot runner now opens its browsers one after another instead of four at once. Its steps are unedited.
+- Verdicts are tied to the hash of the text on the reviewer's sheet, not to the item at the time of recording. All earlier verdicts were checked against their sheets: none was off.
+- After the review per objective, one reviewer read all 310 items together for repeats across objectives. It found 16. All were rewritten and reviewed again.
+- Any wording that made the answer easy to spot counts as a failed blind verdict, also when the pick was right.
+- Two items failed three blind rounds and were deleted and replaced under new ids: mock-2.5-04 by mock-2.5-07, mock-3.10-01 by mock-3.10-05.
+- mock-8.5-06 had passed everything, but part of its stem was printed in the run's own output, so it is replaced by mock-8.5-08.
+- One slot in domain 6 moved from longest to middle right option, since the slot plan went over the 40% rule per file. Each form stays near 26%.
 
 ## Status (filled in during the run)
 - 2026-12-28: not started. Baseline on `main` 0e0134f: 95 of 95 tests pass, checker 0 errors, 434 questions.
 - 2026-12-28: engine, readiness, checker rules, unit tests and mock bot built and passing on the made-up form (126 of 126 unit tests). Content next.
+- 2026-12-28: all 310 items and the 6 samples written and passed; three forms filled and pinned. 127 of 127 unit tests, checker 0 errors, 0 verdicts missing, bot passes at both sizes. Final review next.

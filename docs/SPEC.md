@@ -65,15 +65,26 @@ A story to click through in any order, beside the study material and never inste
 - Answers and links are `scn` events, an extra kind the deployed sync script already takes. They never touch placement, Studied, Checked, Retained or the miss list. A missed spot joins the Five on the card schedule; a spot answered right does not.
 - **Before building more:** a week after first use, 6 questions on the scene and 6 on a similar topic studied the usual way. More scenes only if the scene scores better and the learner felt like opening it.
 
-### 6. Quizzes and mocks (planned)
-Quiz by objective, domain, mixed, weak spots, missed before. Item kinds: single best answer, ordering, matching. Mocks: Full (125 items, 3 h), Half (60, 90 min), Domain sprint, sampled by domain weight from the held-out pool.
-Readiness rule: two full mocks on unseen items at 75%+, every domain 70%+ over the last 30 days, 90% of objectives Retained.
+### 6. Mock exams and readiness (built)
+Pages `#mocks`, `#mock/<form>` (start screen), `#mock/run` (the sitting) and `#mockres/<id>` (a result). Data: `data/forms.js` and `questions/mock-d*.js`.
+- **Forms:** `full-1` and `full-2` (125 items, 180 minutes) and `half-1` (60 items, 90 minutes), 310 items, none in two forms. Fixed lists, so "unseen" can be proven. A form has versions; an old result is drawn from the version it was sat with.
+- **Held out:** mock items live in their own lookup (`MOCKQ`). `QUESTION`, which every quiz, drill, card list and the Five draw from, does not hold them. They show only in a sitting and in the review of a finished one. Wrong mock answers do not join the Five or the miss list.
+- **Exam conditions:** one question at a time, count and time left in view, no going back, nothing right or wrong until the end. Options carry their place on screen and nothing that marks the right one. Labelled as a fixed-length simulation, not the real adaptive exam.
+- **The sitting** is kept in storage (`cissp.mock.v1`) and nowhere else, so a reload, another tab and a closed page all see the same one. It never expires. An answer counts once Next is pressed.
+- **The clock** adds up the time between ticks. It runs in a hidden tab and on other pages of the app. A closed page, or a gap of over 60 seconds (the device slept), is a pause: not counted as time, but the result says how many there were.
+- **Events:** `mockstart` (item = form, `v` = form version) as soon as a sitting starts, and `mock` once at the end: `x` = `a` (the option picked for each item in form order, as its place in the stored order, 0 is right, `-` for no answer), `v` form version, `s` id of the mockstart, `b` started at, `m` minutes, `p` pauses, `out` time ran out. Its id is `mk` plus the mockstart's id, so ending twice is one event. Both kinds wait for `api` 2. A mock writes no `ans` events.
+- **Unseen:** only the earliest start of a form, on any device. Everything else is a repeat.
+- **Result:** percent, each domain, the three weakest objectives with lesson links, time, pauses, and a review of every item with why the pick ranks lower. Percentages are rounded down.
+- **Readiness**, three rules: (a) the latest countable sitting of each full mock is 75% or more; (b) every domain is at 70% or more over the last 30 days, from the first answer ever given to each check item and from unseen mocks, with at least 10 answers in the domain; (c) 56 of 62 objectives are Retained. A sitting is countable when at least 90% was answered and it is unseen, or a repeat started 60 or more days after the form was last sat. "Ready to book" shows only when all three are met. It never claims to predict a pass.
+- **Where it shows:** one quiet line on Today, the resume card for a paused mock, and Mocks, which suggests the half once 31 objectives are Studied and the fulls once 56 are.
+
+Later, if wanted: domain sprints, ordering and matching items, more forms.
 
 ### 7. Listen: the audiobook (built)
 The learner has the Sybex Official Study Guide, 9th edition, on Audible (written for the 2021 outline). `data/chapters.js` maps its 21 chapters to the 2024 objectives, with running times, and lists the topics the 2024 outline added (GAPS). The Listen page orders unheard chapters by the exam weight they cover times weakness, with a Listened tick and a "Quiz me" check on the chapter's objectives that updates placement. Objective pages show their chapters and flag 2024 topics the book may not cover. Listening does not count toward objective progress; only active study does.
 
 ### 8. Sync (built)
-Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device. `card`, `why` and `day` events wait on the device until the script reports `api` 2. Events the script refuses stay on the device, do not block the rest, and are tried again once per launch.
+Local-first event log in localStorage. With sync on, events go to a Google Sheet through `apps-script/Code.gs` and are merged back by id on every device. The key is in the sync link, opened once per device. `card`, `why`, `day`, `scn`, `mockstart` and `mock` events wait on the device until the script reports `api` 2. Events the script refuses stay on the device, do not block the rest, and are tried again once per launch. Every write to the log first takes in what another tab has written.
 
 ## Build phases
 | Phase | Scope | State |
@@ -86,7 +97,7 @@ Local-first event log in localStorage. With sync on, events go to a Google Sheet
 | P3s | First scene (the stolen laptop), then the one-week comparison | Built; the learner liked the story, questions made harder on request. Comparison one week after first use |
 | P3q | Best of several check questions for 1.4, 1.12 and 5.6, and the 5.6 Deep lesson | Built |
 | P3b | Mistake log page and more cards, after the app has been used on 5 separate days | |
-| P4 | Mock pool and engine, readiness gauge | |
+| P4 | Mock pool (310 held-out items), three forms, readiness rules | Built |
 | P1b | Audiobook chapter map, Listen page, chapter checks | Built |
 | P5 | Outside practice scores, note review | |
 

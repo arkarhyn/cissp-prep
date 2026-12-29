@@ -277,3 +277,27 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 @keyframes spotnew{0%{opacity:0;transform:scale(.6)}}
 @keyframes spotping{40%{box-shadow:0 0 0 7px color-mix(in srgb,var(--link) 45%,transparent)}}
 @keyframes linkdraw{0%{opacity:0;stroke-width:12}}
+/* Mock exams. The accent is darker here in light mode, so white text on it passes 4.5:1. */
+@media (prefers-color-scheme:light){.mock{--accent:#9A5B00}}
+.mock .btn[disabled]{opacity:1;background:var(--soft);border-color:var(--line);color:var(--muted)}
+.mock .olist a>b,.mock .olist a>span:last-child{white-space:nowrap}
+.mock.run .card{margin:10px 0}
+.mock.run .qhead b{color:var(--ink);font-variant-numeric:tabular-nums}
+.mock.run .nextbar{margin:0}
+.mock.run .nextbar .pri{flex:3 1 0}
+.mock.run .nextbar #mkEnd{flex:1 0 auto}
+.mkask{flex:1 1 100%;margin:0}
+.mockline{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;margin:12px 2px}
+.mockline a{display:inline-flex;align-items:center;min-height:44px}
+.rules{list-style:none;margin:0;padding:0}
+.rules>li{padding:10px 0 6px 12px;margin:8px 0;border-left:4px solid var(--line)}
+.rules>li.met{border-left-color:var(--ok)}
+.rules p{margin:4px 0}
+.mkmark{font-weight:700;font-size:14px}
+.mkdoms{list-style:none;margin:6px 0;padding:0}
+.mkdoms li{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid var(--line);font-size:15px}
+.mkdoms li:first-child{border-top:0}
+.mkfilt .btn{min-width:52px}
+.mkpick{padding:8px 12px;border-radius:8px}
+.mkpick.ok{background:var(--okbg);border-left:4px solid var(--ok)}
+.mkpick.bad{background:var(--badbg);border-left:4px solid var(--bad)}

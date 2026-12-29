@@ -61,6 +61,8 @@ export class World {
       document: { ...listen, body: make("body"), createElement: make, visibilityState: "visible", querySelector: s => (s === "#app" ? app : make("x")), querySelectorAll: () => [] }, ...listen
     };
     ctx.window = ctx; this.ctx = vm.createContext(ctx); this.app = app; this.on = on;
+    // `extra`: more data files, loaded just before app.js (the made-up mock forms).
+    if (this.extra) { for (const s of [...scripts.slice(0, -1), ...this.extra, scripts[scripts.length - 1]]) s.runInContext(ctx); this.lastHash = location.hash; return this; }
     for (const s of scripts) s.runInContext(ctx);
     this.lastHash = location.hash;
     return this;

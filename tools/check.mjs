@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { checkCards } from "./card-rules.mjs";
+import { checkMockItems, checkForms, formStats } from "./mock-rules.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const args = process.argv.slice(2);
@@ -219,6 +220,19 @@ if (fs.existsSync(path.join(root, "data/sequences.js"))) {
       if (!t) err(w, "missing text");
       else if (/\u2014|\u2013|\s-\s/.test(t)) err(w, "dash used as a clause separator");
     }
+  }
+}
+
+// Mock exams (data/forms.js, questions/mock-d*.js). The rules live in mock-rules.mjs.
+{
+  const mocks = ctx.QUESTIONS.filter(q => q && q.set === "mock" && (!onlyDomain || String(q.obj).split(".")[0] === onlyDomain));
+  for (const [w, m] of checkMockItems(mocks)) err(w, m);
+  if (full) {
+    let forms = [];
+    try { forms = vm.runInContext(fs.readFileSync(path.join(root, "data/forms.js"), "utf8") + "\n;FORMS;", ctx, { filename: "data/forms.js" }); } catch (e) { err("data/forms.js", "does not load: " + e.message); }
+    const htmlF = fs.readFileSync(path.join(root, "index.html"), "utf8");
+    for (const [w, m] of checkForms({ forms, questions: mocks, domains: O.domains, html: htmlF, files: files.filter(f => f.startsWith("mock-")) })) err(w, m);
+    for (const line of formStats(forms, mocks)) console.log(line);
   }
 }
 

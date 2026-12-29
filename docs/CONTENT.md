@@ -73,6 +73,20 @@ Five per objective: `chk-<obj>-01` to `-05`, `set: "check"`. Two lv 1 and three 
 
 **Best of several** (`best: true`, all lv 2; 1.4, 1.12 and 5.6 so far): every option is a sound step or a true fact, and only priority, or a need stated in the stem, separates them. Best option first, closest rival second. Each `no` says what is good about the option, then what it misses (30 words). The app explains the closest rival even after a right answer. A blind reviewer picks from shuffled options, and any second answer that can be argued means a rewrite.
 
+### Mock items (`questions/mock-d*.js`, forms in `data/forms.js`)
+
+The held-out pool: 310 items in three fixed forms, shown only inside a mock and in the review of a finished one. Field rules as above, plus:
+
+- `id: "mock-<obj>-NN"`, two digits. A deleted item's number is never used again.
+- At exam difficulty. In each form at least 70% are `lv: 2` and at least 50% `best: true`. The right option is the longest in 15 to 35% and the shortest in at most 35%.
+- **Best of several** follows the check item rules above: every option is a sound step or a true fact, the closest rival comes second, and each `no` (30 words) says what is good about the option, then what it misses. **The stem must hold the fact that decides it** (a deadline, a duty, who has authority, what has already been done), so that a careful reader can defend one answer and no other.
+- An lv 1 item asks for a concept at the depth of telling two close concepts apart, never a bare definition.
+- **Nothing repeats:** not the fact or the decision of another mock item, a diagnostic, a check item, a card, a scene spot or a Deep lesson's worked example.
+- No give-away by wording: the right option is not the only one that echoes the stem, the only careful one, the only complete one or the only one of its grammar. "Always", "only" and "never" are not reserved for wrong options.
+- Options 22 words at most, so an item fits one laptop screen.
+- **Review:** `tools/mock-review.mjs` makes the sheets and keeps the verdicts (`docs/reviews/`: ids, verdicts and hashes only). Three separate reviewers: facts, blind (stems and shuffled options, no key) and repeats. A changed item goes through all three again, with reviewers who have not seen it.
+- **Once live, an item's meaning, and the order of its options, never change.** Give the new wording a new id and the form a new version in `data/forms.js`; a test pins both. Old results keep drawing from the old version.
+
 ## Cards (`content/cards.js`)
 
 Recall cards for the daily set. Exactly 40, at least 3 per domain, at most 2 per objective, at least 5 ordered, none on an objective with a Deep lesson.

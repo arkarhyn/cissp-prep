@@ -81,6 +81,19 @@ Adaptive testing, domain sprints, ordering and matching items, more forms, new l
 - Does the readiness page help, or press?
 
 ## Decision log (filled in during the run)
+- An answer counts once Next is pressed. A pick still unconfirmed when time runs out or the mock is ended is unanswered. The start screen says so.
+- One sitting at a time. While one is open, no other form can be started.
+- A paused mock stays paused until it is resumed: opening the site alone does not start its clock. The pause is counted on resuming.
+- Quick reload counts as a pause, since the page was closed. Two tabs share one clock, and opening the second is not a pause.
+- 60 and 30 day limits: the 60 uses local dates, as cards do, counted from the last time the form was sat. The 30 is exact to the moment, day 30 included.
+- "The first answer ever given to a check item" is the first `ans` event of any kind.
+- A mock ended under 90% answered also stays out of rule (b), since it "does not count toward readiness".
+- Percentages are rounded down, so 74.9% never shows as 75%.
+- While a form is being sat again, the review of its earlier sitting is covered.
+- No new item in the top bar: the line on Today and the resume card lead to Mocks.
+- Forms show items in their fixed order, domains mixed. Only the options are shuffled per sitting.
+- The bot runner now opens its browsers one after another instead of four at once. Its steps are unedited.
 
 ## Status (filled in during the run)
 - 2026-12-28: not started. Baseline on `main` 0e0134f: 95 of 95 tests pass, checker 0 errors, 434 questions.
+- 2026-12-28: engine, readiness, checker rules, unit tests and mock bot built and passing on the made-up form (126 of 126 unit tests). Content next.

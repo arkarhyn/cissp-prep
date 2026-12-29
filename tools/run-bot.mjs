@@ -1,5 +1,6 @@
 // Runs tools/uibot.js in headless Edge or Chrome with an empty profile, across page reloads.
-//   node tools/run-bot.mjs [width height] [--stages]     default: 1280 900, then 390 660
+//   node tools/run-bot.mjs [width height] [--stages | --mocks]     default: 1280 900, then 390 660
+// The mock exam steps (tools/mockbot.mjs) run last, at 1280 x 760 and 390 x 660. One browser at a time.
 // Prints what the bot reports and exits 1 on FAIL. Needs Node 22 or later; nothing to install.
 import fs from "node:fs";
 import os from "node:os";
@@ -12,14 +13,17 @@ const EXE = [process.env.BROWSER_EXE, "C:/Program Files (x86)/Microsoft/Edge/App
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Opens the site at one size. `script` runs after every page load. Returns { ev, shot, close }.
-export async function openSite({ width, height, script = "", hash = "", dark = true }) {
+export async function openSite({ width, height, script = "", hash = "", dark = true, base = pathToFileURL(path.join(root, "index.html")).href }) {
   if (!EXE) throw new Error("no Edge or Chrome found; set BROWSER_EXE");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cissp-bot-"));
   const proc = spawn(EXE, ["--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore" });
   const portFile = path.join(dir, "DevToolsActivePort");
   for (let i = 0; i < 100 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").includes("\n")); i++) await sleep(100);
   const port = fs.readFileSync(portFile, "utf8").split("\n")[0];
-  const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === "page");
+  const list = async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(t => t.type === "page");
+  const first = (await list())[0];
+  // One tab: its own connection, size and colours.
+  const attach = async (page, hash) => {
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let n = 0; const wait = new Map();
   const cmd = (method, params = {}) => new Promise((res, rej) => { const id = ++n; wait.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params })); });
@@ -34,15 +38,20 @@ export async function openSite({ width, height, script = "", hash = "", dark = t
   await cmd("Emulation.setFocusEmulationEnabled", { enabled: true });
   await cmd("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await cmd("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
-  await cmd("Page.navigate", { url: pathToFileURL(path.join(root, "index.html")).href + hash });
+  await cmd("Page.navigate", { url: base + hash });
   while (!loads) await sleep(50);
   return {
+    cmd,
     broke: () => broke,
     ev: async code => (await cmd("Runtime.evaluate", { expression: code, returnByValue: true, awaitPromise: true })).result.value,
     reload: async () => { const l = loads; await cmd("Page.reload"); while (loads === l) await sleep(50); await sleep(100); },
     shot: async file => fs.writeFileSync(file, Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64")),
+    // A second tab of the same browser, so it shares storage.
+    tab: async h => { const old = new Set((await list()).map(t => t.id)); await cmd("Target.createTarget", { url: "about:blank" }); let t; while (!(t = (await list()).find(x => !old.has(x.id)))) await sleep(50); return attach(t, h); },
     close: async () => { await cmd("Browser.close").catch(() => {}); await new Promise(r => (proc.exitCode === null ? proc.once("exit", r) : r())); for (let i = 0; i < 20; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); break; } catch (e) { await sleep(200); } } }
   };
+  };
+  return attach(first, hash);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -62,6 +71,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`== ${width} x ${height}, ${part}, ${((Date.now() - end + LIMIT) / 1000).toFixed(0)} s\n${text}\n`);
     return text;
   };
-  const out = await Promise.all(sizes.flatMap(z => only.map(p => one([...z, p])))); // each has its own browser and profile
+  const out = [];
+  if (!process.argv.includes("--mocks")) for (const z of sizes) for (const p of only) out.push(await one([...z, p])); // each has its own browser and profile
+  if (!process.argv.includes("--stages")) { const { mockBot } = await import("./mockbot.mjs"); for (const z of a.length === 2 ? [a] : [[1280, 760], [390, 660]]) out.push(await mockBot(z, openSite)); }
   process.exit(out.every(t => /^PASS/.test(t)) ? 0 : 1);
 }

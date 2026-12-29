@@ -16,7 +16,9 @@ const DOMAINS = OUTLINE.domains;
 const OBJS = DOMAINS.flatMap(d => d.objectives.map(o => Object.assign({ d }, o)));
 const OBJ = Object.fromEntries(OBJS.map(o => [o.id, o]));
 const DOM = Object.fromEntries(DOMAINS.map(d => [String(d.n), d]));
-const QUESTION = Object.fromEntries(QUESTIONS.map(q => [q.id, q]));
+// Mock items are kept apart: QUESTION, which every quiz, drill and list draws from, does not hold them.
+const QUESTION = Object.fromEntries(QUESTIONS.filter(q => q.set !== "mock").map(q => [q.id, q]));
+const MOCKQ = Object.fromEntries(QUESTIONS.filter(q => q.set === "mock").map(q => [q.id, q]));
 const cmpObj = (a, b) => { const [x1, y1] = a.split(".").map(Number), [x2, y2] = b.split(".").map(Number); return x1 - x2 || y1 - y2; };
 const DIAG = QUESTIONS.filter(q => q.set === "diag").sort((a, b) => cmpObj(a.obj, b.obj) || a.id.localeCompare(b.id));
 const diagFor = id => DIAG.filter(q => q.obj === id);
@@ -48,6 +50,7 @@ const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v
 const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1", FIVE_KEY = "cissp.five.v1", SEEN_KEY = "cissp.fb.v1";
 // What the sync script last said it can do, and the ids it refused.
 const API_KEY = "cissp.api.v1", REFUSED_KEY = "cissp.refused.v1";
+const MOCK_KEY = "cissp.mock.v1"; // the mock exam in progress. It never expires.
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("This browser would not save. Export a backup from Settings."); } };
 
@@ -64,12 +67,12 @@ const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); r
 const dayKey = at => { const d = at ? new Date(at) : new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 let S;
 function derive() {
-  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {}, card: {}, why: {}, day: {}, scn: {}, link: {} };
+  S = { rate: {}, ans: {}, tries: {}, note: {}, st: {}, top: {}, ch: {}, exam: "", sheet: "", att: {}, open: {}, miss: {}, seen: {}, card: {}, why: {}, day: {}, scn: {}, link: {}, first: {}, sat: [], mock: {} };
   const sorted = EV.slice().sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   for (const e of sorted) {
     switch (e.k) {
       case "rate": S.rate[e.i] = e.v; break;
-      case "ans": trackMiss(e); if (e.v === 1) break; S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; if (e.i.startsWith("chk-")) checkAnswer(e); break;
+      case "ans": trackMiss(e); if (!S.first[e.i]) S.first[e.i] = { ok: !!e.ok, at: e.at }; if (e.v === 1) break; S.ans[e.i] = { ok: !!e.ok, cf: e.cf, at: e.at, pick: e.t || "" }; S.tries[e.i] = (S.tries[e.i] || 0) + 1; if (e.i.startsWith("chk-")) checkAnswer(e); break;
       case "note": S.note[e.i] = { t: e.t || "", at: e.at }; break;
       case "st": S.st[e.i] = e.v; break;
       case "top": S.top[e.i] = e.v; break;
@@ -78,6 +81,8 @@ function derive() {
       case "scn": trackSpot(e); break;
       case "why": S.why[e.t] = { v: e.v, at: e.at }; break;
       case "day": S.day[e.i] = true; break;
+      case "mockstart": S.sat.push(e); break;
+      case "mock": S.mock[e.id] = e; break;
       case "cfg": if (e.i === "exam") S.exam = e.t || ""; else if (e.i === "sheet") S.sheet = e.t || ""; break;
     }
   }
@@ -130,9 +135,15 @@ function checkState(id) {
   const retained = !!first && last.at - first.at >= RECHECK_DAYS * DAY;
   return { list, last: list[list.length - 1], checked: !!first, retained, due: !!first && !retained && Date.now() - first.at >= RECHECK_DAYS * DAY, firstPass: first ? first.at : 0 };
 }
+// Another tab may have written since this one loaded: take in its events before writing, so neither erases the other's.
+function mergeEv() {
+  const have = evIds(), other = lsGet(EV_KEY, []);
+  if (Array.isArray(other)) for (const e of other) if (e && e.id && !have.has(e.id)) EV.push(e);
+}
+function saveEv() { mergeEv(); lsSet(EV_KEY, EV); }
 function addEv(k, i, extra) {
   const e = Object.assign({ id: newId(), at: Date.now(), k, i }, extra || {});
-  EV.push(e); lsSet(EV_KEY, EV); derive(); scheduleFlush(); return e;
+  EV.push(e); saveEv(); derive(); scheduleFlush(); return e;
 }
 
 /* ---------- Placement ---------- */
@@ -195,7 +206,7 @@ function weightedSplit() {
 /* ---------- Sync with the Google Sheet ---------- */
 let flushing = false, flushTimer = 0, syncState = "local", syncMsg = "";
 // Kinds the first sync script would drop. They wait on the device until the script reports api 2.
-const NEEDS_API2 = new Set(["card", "why", "day", "scn"]);
+const NEEDS_API2 = new Set(["card", "why", "day", "scn", "mockstart", "mock"]);
 const held = e => API < 2 && NEEDS_API2.has(e.k);
 const pending = () => EV.filter(e => !ACKED.has(e.id) && !REFUSED.has(e.id) && !held(e));
 function setApi(j) { const v = Number(j.api) || 1; if (v !== API) { API = v; lsSet(API_KEY, API); } }
@@ -264,7 +275,7 @@ async function pull() {
       if (x && typeof x === "object") e.x = x;
       EV.push(e); added++;
     }
-    lsSet(EV_KEY, EV); lsSet(ACK_KEY, Array.from(ACKED)); derive();
+    saveEv(); lsSet(ACK_KEY, Array.from(ACKED)); derive();
     setSync("ok", "Pulled " + new Date().toLocaleTimeString());
     return added > 0;
   } catch (e) { setSync("err", "Could not reach the Sheet: " + e.message); return false; }
@@ -324,7 +335,7 @@ function route() {
   const [v, a, b] = h.split("/");
   clearInterval(seqTimer);
   view = v || "home";
-  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", five: "home", scene: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
+  const nav = view === "diag" && String(a).startsWith("ch") ? "listen" : { rate: "baseline", diag: "baseline", results: "baseline", obj: "map", check: "map", session: "home", five: "home", scene: "home", mocks: "home", mock: "home", mockres: "home", mixed: "drills", misses: "drills", seq: "drills" }[view] || view;
   $$("nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === nav));
   window.scrollTo(0, 0);
   switch (view) {
@@ -342,6 +353,9 @@ function route() {
     case "seq": return SEQ[a] ? renderSeq(SEQ[a], b) : renderDrills();
     case "five": return renderFive();
     case "scene": return SCENE[a] ? renderScene(a, b) : renderHome();
+    case "mocks": return renderMocks();
+    case "mock": return a === "run" ? renderMockRun() : form(a) ? renderMockStart(form(a)) : renderMocks();
+    case "mockres": return renderMockRes(a);
     case "listen": return renderListen();
     case "notes": return renderNotes();
     case "settings": return renderSettings();
@@ -382,6 +396,7 @@ function renderHome() {
   if (EV.length) html += sceneCard();
   if (EV.length) html += sessionCard();
   html += drillsCard();
+  html += mockLine();
   html += `<div class="grid2">
     <div class="card"><div class="dom">Exam</div>${days == null ? `<p>No date set.</p><a class="btn sm" href="#settings">Set exam date</a>` :
       `<div class="big">${days > 0 ? days : 0}</div><div class="muted">days to ${esc(S.exam)}</div><p class="small">${paceLine(days, OBJS.length - done)}</p>`}</div>
@@ -920,7 +935,7 @@ function afterPull(changed) {
   if (view === "five" && FIVE && fiveMoot(FIVE)) { dropFive(); setHash("#home"); route(); return; }
   if (!changed) return;
   if (bare && view === "home") launch();
-  else if (["home", "map", "results", "baseline", "notes", "drills"].includes(view)) route();
+  else if (["home", "map", "results", "baseline", "notes", "drills", "mocks"].includes(view)) route();
 }
 // A home-screen app often stays open overnight. Coming back to it on a new day counts as a launch,
 // unless a set is still being worked through.
@@ -1124,6 +1139,226 @@ function sceneSide(s) {
     <div class="row">${answeredN > 1 ? `<button class="btn ${loose.length ? "pri" : ""}" id="join">Link it to another spot</button>` : ""}<a class="btn" href="#obj/${p.obj}">Read objective ${p.obj}</a></div></div>`;
 }
 
+/* ---------- Mock exams (data/forms.js, questions/mock-d*.js) ---------- */
+// The sitting in progress lives only in storage: every action reads it, changes it and writes it back, so two
+// tabs, a reload and a closed page all see the same one. Its fields: id (its mockstart event), f and v (form and
+// version), b (started at), a (one character per item passed: the option's place in the stored order, 0 is right),
+// ord (the shuffle of every item), pick (the place on screen, until Next), ms (time used), at (last tick), p (pauses).
+const MOCK_GAP = 6e4, MOCK_FULL = 0.9, MOCK_AGAIN = 60, READY = { full: 0.75, dom: 0.7, days: 30, least: 10, kept: 56 };
+const form = id => FORMS.find(f => f.id === id);
+const formIds = (f, v) => (f && f.vs[v]) || [];
+const mockLoad = () => { const m = lsGet(MOCK_KEY, null); return m && formIds(form(m.f), m.v).length ? m : null; };
+let mockOn = false, mockSeen = -1, mockId = "", mockTicking = false; // the clock runs in this page; the item on screen and its sitting; the ticker is set up
+const mockLimit = m => form(m.f).min * 6e4;
+const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)), two = x => String(x).padStart(2, "0"); return `${Math.floor(t / 3600)}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`; };
+const mockWhere = m => `Question ${m.a.length + 1} of ${formIds(form(m.f), m.v).length} · ${fmtClock(mockLimit(m) - m.ms)} on the clock${mockOn ? ", running" : ", paused"}`;
+
+// The clock counts the time between ticks. A gap of over a minute means the device slept: it is a pause, not time used.
+function mockTick() {
+  if (!mockOn) return;
+  const m = mockLoad();
+  if (!m) return mockGone();
+  const gap = Date.now() - m.at;
+  if (gap >= 0 && gap < 900) return;
+  if (gap > MOCK_GAP) m.p++; else m.ms += Math.max(0, gap);
+  m.at = Date.now(); m.off = 0;
+  if (m.ms >= mockLimit(m)) { m.ms = mockLimit(m); mockEnd(m, true); return; }
+  lsSet(MOCK_KEY, m);
+  const t = $("#mkT", app); if (t) t.textContent = fmtClock(mockLimit(m) - m.ms);
+  if (view === "mock" && mockSeen >= 0 && mockSeen !== m.a.length) drawMock(); // another tab went on
+}
+// Browsers slow the timers of a hidden tab to one a minute, which would look like sleep. A worker's timer is not slowed.
+function mockTicker() {
+  if (mockTicking) return;
+  mockTicking = true; setInterval(mockTick, 1000);
+  try { new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"]))).onmessage = mockTick; } catch (e) { /* the page's own timer is enough */ }
+}
+// Ended or cleared in another tab.
+function mockGone() {
+  mockOn = false; mergeEv(); derive();
+  if (view !== "mock" || mockSeen < 0) return;
+  setHash(S.mock["mk" + mockId] ? "#mockres/mk" + mockId : "#mocks"); route();
+}
+window.addEventListener("pagehide", () => { if (!mockOn) return; mockTick(); const m = mockLoad(); if (m) { m.off = 1; lsSet(MOCK_KEY, m); } });
+window.addEventListener("pageshow", e => { if (e.persisted && mockOn) { mockOn = false; if (view === "mock") route(); } });
+
+function mockStart(f) {
+  if (!mockLoad()) {
+    const e = addEv("mockstart", f.id, { v: f.v });
+    lsSet(MOCK_KEY, { id: e.id, f: f.id, v: f.v, b: e.at, a: "", ord: formIds(f, f.v).map(() => shuffle([0, 1, 2, 3]).join("")), pick: null, ms: 0, at: Date.now(), p: 0, off: 0 });
+    mockOn = true; mockTicker();
+  }
+  setHash("#mock/run"); route();
+}
+// Writes the result once. Its id comes from the sitting, so ending it twice, or in two tabs, is still one event.
+function mockEnd(m, out) {
+  const id = "mk" + m.id;
+  mergeEv();
+  if (!EV.some(e => e.id === id)) addEv("mock", m.f, { id, x: { a: m.a.padEnd(formIds(form(m.f), m.v).length, "-"), v: m.v, s: m.id, b: m.b, m: Math.round(m.ms / 6e4), p: m.p, out: out ? 1 : 0 } });
+  localStorage.removeItem(MOCK_KEY); mockOn = false;
+  if (view === "mock") { setHash("#mockres/" + id); route(); } else { toast(out ? "Time is up. The mock has ended and its result is saved." : "The mock has ended."); if (view === "home" || view === "mocks") route(); }
+}
+function renderMockRun() {
+  RUN = null;
+  const m = mockLoad();
+  if (!m) { setHash("#mocks"); view = "mocks"; return renderMocks(); }
+  // Coming back to it. Unless another tab is running it right now, the page was closed in between: one pause.
+  if (!mockOn) { if (m.off || Date.now() - m.at > 3000) m.p++; else m.ms += Math.max(0, Date.now() - m.at); m.at = Date.now(); m.off = 0; lsSet(MOCK_KEY, m); mockOn = true; mockTicker(); }
+  drawMock();
+}
+// Options carry their place on screen and nothing else: the page never says which one is right.
+function drawMock(ask) {
+  const m = mockLoad(); if (!m) return mockGone();
+  const f = form(m.f), ids = formIds(f, m.v), i = m.a.length, q = MOCKQ[ids[i]], last = i + 1 === ids.length;
+  mockSeen = i; mockId = m.id;
+  app.innerHTML = `<div class="five mock run"><div class="qhead"><span>${esc(f.title)} · <b>${i + 1} of ${ids.length}</b></span><span><b id="mkT">${fmtClock(mockLimit(m) - m.ms)}</b> left</span></div>
+  <div class="bar"><i style="width:${pct(i / ids.length)}"></i></div>
+  <div class="card"><div class="stem">${esc(q.q)}</div>
+  <div class="opts">${Array.from(m.ord[i], (ix, n) => `<button class="opt ${m.pick === n ? "sel" : ""}" data-n="${n}" aria-pressed="${m.pick === n}">${esc(q.c[ix])}</button>`).join("")}</div></div>
+  <div class="row nextbar">${ask ? mockAsk(i, ids.length) : `<button class="btn pri" id="next" ${m.pick == null ? "disabled" : ""}>${last ? "Finish" : "Next"}</button><button class="btn" id="mkEnd">End now</button>`}</div></div>`;
+  $$(".opt", app).forEach(b => b.onclick = () => mockAct(i, x => {
+    x.pick = Number(b.dataset.n); lsSet(MOCK_KEY, x);
+    $$(".opt", app).forEach(o => { o.classList.toggle("sel", o === b); o.setAttribute("aria-pressed", String(o === b)); });
+    if (ask) drawMock(); else $("#next", app).disabled = false;
+  }));
+  if (ask) {
+    $("#mkBack", app).onclick = () => mockAct(i, () => drawMock());
+    $("#mkSure", app).onclick = () => { if (Date.now() - ask >= 500) mockAct(i, x => mockEnd(x, false)); };
+    return;
+  }
+  $("#next", app).onclick = () => mockAct(i, x => {
+    if (x.pick == null) return;
+    x.a += x.ord[i][x.pick]; x.pick = null;
+    if (x.a.length === ids.length) return mockEnd(x, false);
+    lsSet(MOCK_KEY, x); drawMock(); window.scrollTo(0, 0);
+  });
+  $("#mkEnd", app).onclick = () => mockAct(i, () => drawMock(Date.now()));
+}
+// Runs an action on the sitting as it is now. If time ran out, or another tab went on, the tap was for something else.
+function mockAct(i, fn) { mockTick(); if (!mockOn) return; const m = mockLoad(); if (!m) return mockGone(); if (m.a.length !== i) return drawMock(); fn(m); }
+// Ending early takes two taps on different buttons, and a double tap does not count as two.
+const mockAsk = (i, n) => `<p class="mkask">End this mock? ${n - i} question${n - i === 1 ? "" : "s"} without an answer will count as wrong.${i / n < MOCK_FULL ? " With under 90% answered it will not count toward readiness." : ""} This form is used up either way.</p><button class="btn pri" id="mkBack">Keep going</button><button class="btn" id="mkSure">End the mock</button>`;
+
+// A result worked out from its event. Null when it cannot be read, e.g. sat on a newer version of the site.
+function mockScore(e) {
+  const x = e && e.x, f = e && form(e.i), ids = x ? formIds(f, x.v) : [];
+  if (!ids.length || typeof x.a !== "string" || x.a.length !== ids.length || !ids.every(id => MOCKQ[id])) return null;
+  const items = ids.map((id, i) => ({ q: MOCKQ[id], n: i + 1, obj: MOCKQ[id].obj, dom: MOCKQ[id].obj.split(".")[0], pick: x.a[i] === "-" ? null : Number(x.a[i]), ok: x.a[i] === "0" }));
+  const tally = key => { const o = {}; for (const it of items) { const t = o[it[key]] = o[it[key]] || { k: it[key], n: 0, right: 0 }; t.n++; if (it.ok) t.right++; } return Object.values(o); };
+  const doms = tally("dom").sort((a, b) => a.k - b.k);
+  const weak = tally("obj").filter(o => o.right < o.n).sort((a, b) => a.right / a.n - b.right / b.n || (b.n - b.right) - (a.n - a.right) || cmpObj(a.k, b.k)).slice(0, 3);
+  return { e, f, items, n: items.length, right: items.filter(it => it.ok).length, answered: items.filter(it => it.pick != null).length, doms, weak, min: Number(x.m) || 0, pauses: Number(x.p) || 0, out: !!x.out };
+}
+const floorPct = (a, b) => Math.floor(100 * a / b + 1e-9) + "%"; // rounded down, so 74.9% never reads as 75%
+// Every sitting of a form, on any device, oldest first. Only the earliest start is unseen. One counts toward readiness
+// when it is unseen, or started 60 or more days after the form was last sat, and at least 90% was answered.
+function sittings(fid) {
+  const by = {};
+  for (const e of S.sat) if (e.i === fid) by[e.id] = { id: e.id, at: e.at, end: null };
+  for (const e of Object.values(S.mock)) if (e.i === fid && e.x) { const s = by[e.x.s] = by[e.x.s] || { id: e.x.s, at: Number(e.x.b) || e.at }; s.end = e; }
+  const list = Object.values(by).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  let sat = 0;
+  list.forEach((s, i) => {
+    s.unseen = i === 0; s.from = i ? addDays(sat, MOCK_AGAIN) : "";
+    s.res = s.end ? mockScore(s.end) : null;
+    s.counts = !!s.res && s.res.answered / s.res.n >= MOCK_FULL && (s.unseen || dayKey(s.at) >= s.from);
+    sat = Math.max(sat, s.at, s.end ? s.end.at : 0);
+  });
+  return Object.assign(list, { next: list.length ? addDays(sat, MOCK_AGAIN) : "" }); // next: when a new sitting can count
+}
+const dayText = key => fmtDate(new Date(key + "T12:00:00").getTime());
+function readiness() {
+  const fulls = FORMS.filter(f => f.id.startsWith("full-")).map(f => { const l = sittings(f.id), s = l.filter(x => x.counts).pop() || null; return { f, s, next: l.next, ok: !!s && s.res.right / s.res.n >= READY.full }; });
+  const since = Date.now() - READY.days * DAY, dom = Object.fromEntries(DOMAINS.map(d => [d.n, { d, n: 0, right: 0 }]));
+  const add = (n, ok) => { dom[n].n++; if (ok) dom[n].right++; };
+  for (const q of CHECK) { const a = S.first[q.id]; if (a && a.at >= since) add(q.obj.split(".")[0], a.ok); }
+  for (const f of FORMS) { const s = sittings(f.id)[0]; if (s && s.counts && s.end.at >= since) for (const it of s.res.items) add(it.dom, it.ok); }
+  const doms = Object.values(dom).map(x => Object.assign(x, { enough: x.n >= READY.least, ok: x.n >= READY.least && x.right / x.n >= READY.dom }));
+  const kept = OBJS.filter(o => checkState(o.id).retained).length;
+  const met = [fulls.length > 0 && fulls.every(x => x.ok), doms.every(x => x.ok), kept >= READY.kept];
+  return { fulls, doms, kept, met, n: met.filter(Boolean).length, ready: met.every(Boolean) };
+}
+const readyWords = r => (r.ready ? "Ready to book: all 3 rules met." : `Not yet: ${r.n} of 3 readiness rules met.`);
+const mockLine = () => (FORMS.length ? `<p class="mockline" id="mockLine"><a href="#mocks">Mock exams</a><span class="small muted">${readyWords(readiness())}</span></p>` : "");
+const lockText = f => `Suggested once ${f.need} objectives are Studied. You have ${studied().length}.`;
+// What to sit next: the half once 31 objectives are Studied, the fulls once 56 are.
+function mockNext(r) {
+  const n = studied().length, today = dayKey(), fulls = r.fulls.filter(x => !x.ok), half = FORMS.find(f => !f.id.startsWith("full-"));
+  const open = fulls.find(x => !x.next && n >= x.f.need) || fulls.find(x => x.next && x.next <= today && n >= x.f.need);
+  if (open) return { f: open.f, why: open.next ? "Enough time has passed for a repeat to count." : "You have studied enough for a full mock to tell you something." };
+  const halfNew = half && !sittings(half.id).length;
+  if (halfNew && n >= half.need) return { f: half, why: "You have studied enough for the half mock to tell you something. It leaves both full mocks unseen." };
+  if (r.fulls.length && !fulls.length) return { why: "Both full mocks are at 75% or more. There is nothing more to sit." };
+  const wait = fulls.filter(x => x.next).sort((a, b) => a.next.localeCompare(b.next))[0], full = r.fulls[0] && r.fulls[0].f;
+  if (full && n < full.need) return { why: `${halfNew ? `Keep studying first. The half mock comes in once ${half.need} objectives are Studied, the full mocks once ${full.need} are.` : `The full mocks come next, once ${full.need} objectives are Studied.`} You have ${n}.` };
+  return { why: wait ? `Nothing to sit right now. ${wait.f.title} can count again from ${dayText(wait.next)}.` : "" };
+}
+function renderMocks() {
+  const r = readiness(), m = mockLoad(), nx = mockNext(r);
+  const rule = (ok, ttl, body) => `<li class="${ok ? "met" : ""}"><div class="spread"><b>${ttl}</b><span class="mkmark">${ok ? "✓ Met" : "Not met"}</span></div>${body}</li>`;
+  const fullLine = x => {
+    const l = sittings(x.f.id), s = x.s;
+    const now = s ? `${floorPct(s.res.right, s.res.n)} on ${fmtDate(s.at)}, ${s.unseen ? "unseen" : "repeat, may flatter you"}` : l.length ? "no sitting that counts" : "not sat yet";
+    return `<p class="small">${esc(x.f.title)}: ${now}.${!x.ok && x.next ? ` ${x.next > dayKey() ? `A new sitting can count from ${dayText(x.next)}.` : "A new sitting can count now."}` : ""}</p>`;
+  };
+  const start = f => `<a class="btn ${nx.f === f && !m ? "pri" : ""}" href="#mock/${f.id}">${studied().length < f.need ? "Start anyway" : sittings(f.id).length ? "Sit again" : "Start"}</a>`;
+  app.innerHTML = `<div class="five mock"><h1>Mock exams</h1>
+  ${m ? `<div class="card hl" id="mkNext"><div class="dom">In progress</div><div class="spread"><div><h2 style="margin:4px 0 0">${esc(form(m.f).title)}</h2><p class="small muted">${mockWhere(m)}</p></div><a class="btn pri" href="#mock/run">Resume</a></div></div>`
+    : `<div class="card" id="mkNext"><div class="dom">What to sit next</div>${nx.f ? `<h2 style="margin:4px 0 0">${esc(nx.f.title)}</h2>` : ""}<p>${esc(nx.why)}</p>${nx.f ? start(nx.f) : ""}</div>`}
+  <div class="card ${r.ready ? "hl" : ""}" id="mkReady"><h2 style="margin-top:0">${r.ready ? "Ready to book" : `Not ready yet: ${r.n} of 3 rules met`}</h2>
+  <ol class="rules">
+    ${rule(r.met[0], "75% or more on both full mocks", r.fulls.map(fullLine).join(""))}
+    ${rule(r.met[1], "70% or more in every domain, last 30 days", `<p class="small muted">First answers to check questions, and unseen mocks.</p><ul class="mkdoms">${r.doms.map(x => `<li><span>${x.ok ? "✓ " : ""}D${x.d.n} ${esc(x.d.short)}</span><span>${x.enough ? `${floorPct(x.right, x.n)} of ${x.n}` : `not enough answers yet (${x.n} of ${READY.least})`}</span></li>`).join("")}</ul>`)}
+    ${rule(r.met[2], `${READY.kept} of ${OBJS.length} objectives Retained`, `<p class="small">${r.kept} so far. An objective is Retained when its check passes again a week or more later.</p>`)}
+  </ol><p class="small muted">These are targets to reach before you book. They do not predict a pass.</p></div>
+  ${FORMS.map(f => { const l = sittings(f.id), on = m && m.f === f.id;
+    return `<div class="card" id="mk-${f.id}"><div class="spread"><div class="grow"><h2 style="margin:0">${esc(f.title)}</h2><p class="small muted">${formIds(f, f.v).length} questions, ${f.min} minutes. ${studied().length < f.need ? lockText(f) : ""}</p></div>${m ? "" : start(f)}</div>
+    ${l.length ? `<ul class="olist">${l.slice().reverse().map(s => s.res ? `<li><a href="#mockres/${s.end.id}"><span class="t">${fmtDate(s.at)} · ${s.unseen ? "unseen" : "repeat"}${s.counts ? "" : ", does not count toward readiness"}</span><b>${floorPct(s.res.right, s.res.n)}</b></a></li>` : `<li><p class="small muted">${fmtDate(s.at)} · ${s.end ? "sat on a newer version of this site: reload to see it" : on && m.id === s.id ? "in progress" : "started, not finished on this device"}</p></li>`).join("")}</ul>` : ""}</div>`; }).join("")}
+  <div class="row"><a class="btn" href="#home">Today</a></div></div>`;
+}
+function renderMockStart(f) {
+  if (mockLoad()) { setHash("#mocks"); view = "mocks"; return renderMocks(); } // one at a time
+  const n = formIds(f, f.v).length, l = sittings(f.id), early = studied().length < f.need, full = f.id.startsWith("full-");
+  app.innerHTML = `<div class="five mock"><div class="qhead"><a href="#mocks">Mock exams</a></div><h1>${esc(f.title)}</h1>
+  <div class="card"><p><b>${n} questions, ${f.min} minutes.</b> A fixed-length simulation, not the real adaptive exam.</p>
+  <ul class="pts"><li>One question at a time, with no going back. An answer counts once you press Next.</li>
+  <li>Nothing says right or wrong until the end. Then you get your score and a review of every question.</li>
+  <li>The clock keeps running if you open another page or another tab. It stops only when this page is closed or the device sleeps, and the result says how many times that happened.</li>
+  <li>When time runs out the mock ends, and questions without an answer count as wrong.</li>
+  <li>${l.length ? `You have started this form before, so this sitting is a repeat.${l.next > dayKey() ? ` It will not count toward readiness: a repeat can count from ${dayText(l.next)}.` : " It can count toward readiness, marked as a repeat."}` : "Starting uses up the unseen attempt at this form, even if you stop early."}</li></ul>
+  ${early && !l.length ? `<div class="gapnote">${lockText(f)}${full ? " A full mock can only be unseen once, so an early sitting spends it." : ""}</div>` : ""}</div>
+  <div class="row nextbar"><button class="btn pri" id="mkGo">${early ? "Start anyway" : "Start the mock"}</button><a class="btn" href="#mocks">Not now</a></div></div>`;
+  $("#mkGo", app).onclick = () => mockStart(f);
+}
+let MKF = { id: "", f: "missed" }; // which questions the review shows
+function renderMockRes(id) {
+  const r = mockScore(S.mock[id]);
+  if (!r) { app.innerHTML = `<div class="five mock"><h1>Mock result</h1><div class="card"><p>${S.mock[id] ? "This result was sat on a newer version of the site. Reload the page to see it." : "That result is not on this device. If it was sat on another one, sync first."}</p><a class="btn" href="#mocks">Mock exams</a></div></div>`; return; }
+  if (MKF.id !== id) MKF = { id, f: "missed" };
+  const s = sittings(r.f.id).find(x => x.end && x.end.id === id), miss = r.n - r.right, m = mockLoad(), cover = !!m && m.f === r.f.id;
+  const early = r.answered < r.n && !r.out, tab = (k, t) => `<button class="btn ${MKF.f === k ? "on" : ""}" data-f="${k}" aria-pressed="${MKF.f === k}">${t}</button>`;
+  app.innerHTML = `<div class="five mock"><div class="qhead"><a href="#mocks">Mock exams</a><span>${fmtDate(s.at)}</span></div><h1>${esc(r.f.title)}: result</h1>
+  <div class="card hl"><div class="big" id="mkPct">${floorPct(r.right, r.n)}</div><p><b>${r.right} of ${r.n} right</b> · ${s.unseen ? "unseen" : "repeat, may flatter you"}</p>
+  <p class="small">${r.min} of ${r.f.min} minutes used · paused ${r.pauses} time${r.pauses === 1 ? "" : "s"}${r.out ? " · <b>time ran out</b>" : early ? " · <b>ended early</b>" : ""}</p>
+  ${r.answered < r.n ? `<p class="small">${r.n - r.answered} without an answer, counted as wrong.</p>` : ""}${s.counts ? "" : `<p class="small">Does not count toward readiness: ${r.answered / r.n < MOCK_FULL ? "fewer than 90% of the questions were answered" : `a repeat counts only when started 60 or more days after the last sitting (from ${dayText(s.from)})`}.</p>`}</div>
+  <div class="grid2"><div class="card"><h2 style="margin-top:0">By domain</h2><ul class="mkdoms">${r.doms.map(d => `<li><span>D${d.k} ${esc(DOM[d.k].short)}</span><span><b>${floorPct(d.right, d.n)}</b> ${d.right} of ${d.n}</span></li>`).join("")}</ul></div>
+  <div class="card"><h2 style="margin-top:0">Weakest objectives</h2>${r.weak.length ? `<ul class="olist">${r.weak.map(o => `<li><a href="#obj/${o.k}"><span class="t">${o.k} ${esc(OBJ[o.k].title)}</span><span>${o.right} of ${o.n}</span></a></li>`).join("")}</ul><p class="small muted">Each one opens its lesson.</p>` : `<p>No misses.</p>`}</div></div>
+  <h2>Review</h2>${cover ? `<div class="card"><p>The review of this form opens again when the mock in progress has ended.</p></div>` : `<div class="row mkfilt">${tab("missed", `Missed (${miss})`)}${tab("all", `All (${r.n})`)}${r.doms.map(d => tab("d" + d.k, "D" + d.k)).join("")}</div><div id="mkList"></div>`}
+  <div class="row"><a class="btn" href="#mocks">Mock exams</a><a class="btn" href="#home">Today</a></div></div>`;
+  if (cover) return;
+  const draw = () => { $("#mkList", app).innerHTML = r.items.filter(it => MKF.f === "all" || (MKF.f === "missed" ? !it.ok : "d" + it.dom === MKF.f)).map(mockReview).join("") || `<div class="card"><p>Nothing here.</p></div>`; };
+  $$("[data-f]", app).forEach(b => b.onclick = () => { MKF.f = b.dataset.f; $$("[data-f]", app).forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); }); draw(); });
+  draw();
+}
+function mockReview(it) {
+  const q = it.q;
+  return `<div class="card mkrev" data-n="${it.n}"><div class="dom">Question ${it.n} · ${it.obj} ${esc(OBJ[it.obj].title)}</div><div class="stem">${esc(q.q)}</div>
+  ${it.ok ? "" : it.pick == null ? `<p class="mkpick bad"><b>✗ No answer</b></p>` : `<p class="mkpick bad"><b>✗ Your pick:</b> ${esc(q.c[it.pick])}</p><p class="small"><b>Why it ranks lower:</b> ${esc(q.no[it.pick - 1])}</p>`}
+  <p class="mkpick ok"><b>✓ ${it.ok ? "Your pick, and the right one" : "Right answer"}:</b> ${esc(q.c[0])}</p><p>${esc(q.why)}</p>
+  ${q.best && !(it.pick > 0) ? `<p class="small"><b>Closest rival:</b> ${esc(q.c[1])} ${esc(q.no[0])}</p>` : ""}
+  <a class="btn" href="#obj/${it.obj}">Open lesson ${it.obj}</a></div>`;
+}
+
 /* ---------- Pick up where you left off ---------- */
 function lessonPlaces() {
   const m = lsGet(LEARN_KEY, {}), out = {};
@@ -1132,7 +1367,8 @@ function lessonPlaces() {
 }
 function savePlace(id, s) { const m = lessonPlaces(); m[id] = { s, at: Date.now() }; lsSet(LEARN_KEY, m); }
 function resumeCard() {
-  const rows = [], v = lsGet(RUN_KEY, null), run = v && savedRun(v.dom, v.fresh);
+  const rows = [], v = lsGet(RUN_KEY, null), run = v && savedRun(v.dom, v.fresh), mk = mockLoad();
+  if (mk) rows.push({ ttl: form(mk.f).title, sub: mockWhere(mk), href: "#mock/run" });
   if (run) rows.push({ ttl: quizSet(run.dom).label, sub: `Question ${run.i + 1} of ${run.list.length}`, href: run.fresh });
   const m = lessonPlaces(), id = Object.keys(m).filter(id => S.st[id] !== 1).sort((a, b) => m[b].at - m[a].at)[0];
   if (id) rows.push({ ttl: `Lesson ${id} ${OBJ[id].title}`, sub: `Slide ${m[id].s + 1} of ${DEEP[id].length}`, href: "#obj/" + id });
@@ -1407,14 +1643,14 @@ function renderSettings() {
     try {
       const j = JSON.parse(await f.text()); const have = evIds(); let n = 0;
       for (const ev of (j.events || [])) if (ev && ev.id && ev.k && !have.has(ev.id)) { EV.push(ev); n++; }
-      lsSet(EV_KEY, EV); derive(); scheduleFlush(); toast(`Imported ${n} actions.`); renderSettings();
+      saveEv(); derive(); scheduleFlush(); toast(`Imported ${n} actions.`); renderSettings();
     } catch (err) { toast("That file is not a backup from this app."); }
   };
   const wipe = $("#wipe", app);
   wipe.onclick = () => {
     if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
-    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY].forEach(k => localStorage.removeItem(k));
-    EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; SC = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
+    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY, MOCK_KEY].forEach(k => localStorage.removeItem(k));
+    EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; SC = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; mockOn = false; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }
 

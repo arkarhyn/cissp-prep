@@ -1148,7 +1148,7 @@ const MOCK_GAP = 6e4, MOCK_FULL = 0.9, MOCK_AGAIN = 60, READY = { full: 0.75, do
 const form = id => FORMS.find(f => f.id === id);
 const formIds = (f, v) => (f && f.vs[v]) || [];
 const mockLoad = () => { const m = lsGet(MOCK_KEY, null); return m && formIds(form(m.f), m.v).length ? m : null; };
-let mockOn = false, mockSeen = -1, mockId = "", mockTicking = false; // the clock runs in this page; the item on screen and its sitting; the ticker is set up
+let mockOn = false, mockSeen = -1, mockId = "", mockPick = null, mockTicking = false; // the clock runs in this page; the item on screen, its sitting and the pick shown here; the ticker is set up
 const mockLimit = m => form(m.f).min * 6e4;
 const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)), two = x => String(x).padStart(2, "0"); return `${Math.floor(t / 3600)}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`; };
 const mockWhere = m => `Question ${m.a.length + 1} of ${formIds(form(m.f), m.v).length} · ${fmtClock(mockLimit(m) - m.ms)} on the clock${mockOn ? ", running" : ", paused"}`;
@@ -1165,7 +1165,7 @@ function mockTick() {
   if (m.ms >= mockLimit(m)) { m.ms = mockLimit(m); mockEnd(m, true); return; }
   lsSet(MOCK_KEY, m);
   const t = $("#mkT", app); if (t) t.textContent = fmtClock(mockLimit(m) - m.ms);
-  if (view === "mock" && mockSeen >= 0 && mockSeen !== m.a.length) drawMock(); // another tab went on
+  if (view === "mock" && mockSeen >= 0 && (mockSeen !== m.a.length || mockId !== m.id)) drawMock(); // another tab went on
 }
 // Browsers slow the timers of a hidden tab to one a minute, which would look like sleep. A worker's timer is not slowed.
 function mockTicker() {
@@ -1217,14 +1217,16 @@ function renderMockRun() {
 function drawMock(ask) {
   const m = mockLoad(); if (!m) return mockGone();
   const f = form(m.f), ids = formIds(f, m.v), i = m.a.length, q = MOCKQ[ids[i]], last = i + 1 === ids.length;
+  // Another tab may have picked something else on this item: this one keeps, and Next saves, the pick it shows.
+  if (mockSeen !== i || mockId !== m.id) mockPick = m.pick;
   mockSeen = i; mockId = m.id;
   app.innerHTML = `<div class="five mock run"><div class="qhead"><span>${esc(f.title)} · <b>${i + 1} of ${ids.length}</b></span><span><b id="mkT">${fmtClock(mockLimit(m) - m.ms)}</b> left</span></div>
   <div class="bar"><i style="width:${pct(i / ids.length)}"></i></div>
   <div class="card"><div class="stem">${esc(q.q)}</div>
-  <div class="opts">${Array.from(m.ord[i], (ix, n) => `<button class="opt ${m.pick === n ? "sel" : ""}" data-n="${n}" aria-pressed="${m.pick === n}">${esc(q.c[ix])}</button>`).join("")}</div></div>
-  <div class="row nextbar">${ask ? mockAsk(i, ids.length) : `<button class="btn pri" id="next" ${m.pick == null ? "disabled" : ""}>${last ? "Finish" : "Next"}</button><button class="btn" id="mkEnd">End now</button>`}</div></div>`;
+  <div class="opts">${Array.from(m.ord[i], (ix, n) => `<button class="opt ${mockPick === n ? "sel" : ""}" data-n="${n}" aria-pressed="${mockPick === n}">${esc(q.c[ix])}</button>`).join("")}</div></div>
+  <div class="row nextbar">${ask ? mockAsk(i, ids.length) : `<button class="btn pri" id="next" ${mockPick == null ? "disabled" : ""}>${last ? "Finish" : "Next"}</button><button class="btn" id="mkEnd">End now</button>`}</div></div>`;
   $$(".opt", app).forEach(b => b.onclick = () => mockAct(i, x => {
-    x.pick = Number(b.dataset.n); lsSet(MOCK_KEY, x);
+    x.pick = mockPick = Number(b.dataset.n); lsSet(MOCK_KEY, x);
     $$(".opt", app).forEach(o => { o.classList.toggle("sel", o === b); o.setAttribute("aria-pressed", String(o === b)); });
     if (ask) drawMock(); else $("#next", app).disabled = false;
   }));
@@ -1234,15 +1236,15 @@ function drawMock(ask) {
     return;
   }
   $("#next", app).onclick = () => mockAct(i, x => {
-    if (x.pick == null) return;
-    x.a += x.ord[i][x.pick]; x.pick = null;
+    if (mockPick == null) return;
+    x.a += x.ord[i][mockPick]; x.pick = null;
     if (x.a.length === ids.length) return mockEnd(x, false);
     lsSet(MOCK_KEY, x); drawMock(); window.scrollTo(0, 0);
   });
   $("#mkEnd", app).onclick = () => mockAct(i, () => drawMock(Date.now()));
 }
 // Runs an action on the sitting as it is now. If time ran out, or another tab went on, the tap was for something else.
-function mockAct(i, fn) { mockTick(); if (!mockOn) return; const m = mockLoad(); if (!m) return mockGone(); if (m.a.length !== i) return drawMock(); fn(m); }
+function mockAct(i, fn) { mockTick(); if (!mockOn) return; const m = mockLoad(); if (!m) return mockGone(); if (m.a.length !== i || m.id !== mockId) return drawMock(); fn(m); }
 // Ending early takes two taps on different buttons, and a double tap does not count as two.
 const mockAsk = (i, n) => `<p class="mkask">End this mock? ${n - i} question${n - i === 1 ? "" : "s"} without an answer will count as wrong.${i / n < MOCK_FULL ? " With under 90% answered it will not count toward readiness." : ""} This form is used up either way.</p><button class="btn pri" id="mkBack">Keep going</button><button class="btn" id="mkSure">End the mock</button>`;
 

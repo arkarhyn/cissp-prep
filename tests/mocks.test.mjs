@@ -142,6 +142,20 @@ test("an answered item cannot be changed: a stale tab's tap moves on instead", (
   play(w, 1); tab2.click('.opt[data-n="0"]');
   assert.equal(saved(w).a.length, 3); assert.equal(saved(w).pick, null); assert.match(tab2.text(), /4 of 125/);
 });
+test("two tabs: Next saves the pick this tab shows, not the one made in the other tab", () => {
+  const w = start(world()), tab2 = Object.assign(world(), { extra: FIX });
+  tab2.mem = w.mem; tab2.now = w.now; tab2.launch("#mock/run");
+  const ord = saved(w).ord[0]; w.click('.opt[data-n="1"]'); tab2.click('.opt[data-n="2"]');
+  assert.equal(w.app.querySelectorAll(".opt.sel").map(o => o.attrs["data-n"]).join(), "1", "the first tab still shows its own pick");
+  w.click("#next"); assert.equal(saved(w).a, ord[1]); assert.equal(saved(w).pick, null);
+});
+test("two tabs: a tab left on an ended sitting never answers for the new one", () => {
+  const w = start(world()), tab2 = Object.assign(world(), { extra: FIX });
+  tab2.mem = w.mem; tab2.now = w.now; tab2.launch("#mock/run"); tab2.click('.opt[data-n="2"]');
+  w.click("#mkEnd"); w.now += 600; w.click("#mkSure"); start(w, "half-1");
+  tab2.now = w.now; tab2.click("#next");
+  assert.equal(saved(w).a, ""); assert.match(tab2.text(), /1 of 60/);
+});
 test("two tabs: a later write from the other tab does not erase the result, and both ending gives one", () => {
   const w = start(world()), tab2 = Object.assign(world(), { extra: FIX }); play(w, 124);
   tab2.mem = w.mem; tab2.now = w.now; tab2.launch("#mock/run"); tab2.click('.opt[data-n="1"]');

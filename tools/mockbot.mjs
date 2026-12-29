@@ -127,8 +127,8 @@ export async function mockBot([width, height], openSite) {
     await ev(`(document.querySelector("#next").focus(), 1)`); await key("Enter"); for (let i = 0; i < 25; i++) await key("Enter", true); await up("Enter"); need(await ev("B.m().a.length") === 3, "holding Enter on Next");
     log.push("keys 1 to 4 pick, Enter goes on, holding Enter never skips");
     step = "two tabs"; await sit(125, "() => 0"); await click('.opt[data-n="0"]'); const two = await site.tab("#mock/run"); await sleep(400);
-    need(/125 of 125/.test(await two.ev("app.textContent")), "the second tab"); await click("#next"); await sleep(1500); need(/Full mock 2: result/.test(await two.ev("app.textContent")), "the second tab does not show the result");
-    await two.ev(`(addEv("st", "1.3", { v: 1 }), 1)`); need(await two.ev(`JSON.parse(localStorage.getItem("cissp.ev.v1")).filter(e => e.k === "mock" && e.i === "full-2").length`) === 1, "the second tab erased the result"); log.push("two tabs: the later write keeps the finished result");
+    need(/125 of 125/.test(await two.ev("app.textContent")), "the second tab"); const told = await ev("B.m().ord[124][0]"); await two.ev(`(document.querySelector('.opt[data-n="1"]').click(), 1)`); need(await ev("B.m().pick") === 1, "the second tab's pick"); await click("#next"); need((await ev(`EV.filter(e => e.k === "mock" && e.i === "full-2").pop().x.a`)).slice(-1) === told, "the first tab saved the other tab's pick"); await sleep(1500); need(/Full mock 2: result/.test(await two.ev("app.textContent")), "the second tab does not show the result");
+    await two.ev(`(addEv("st", "1.3", { v: 1 }), 1)`); need(await two.ev(`JSON.parse(localStorage.getItem("cissp.ev.v1")).filter(e => e.k === "mock" && e.i === "full-2").length`) === 1, "the second tab erased the result"); log.push("two tabs: each saves the pick it shows, and the later write keeps the finished result");
     await shut();
 
     // The seeded attempt of tests/mocks.test.mjs, with the same hand-worked numbers.

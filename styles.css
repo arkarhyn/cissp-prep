@@ -280,6 +280,7 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 /* Mock exams. The accent is darker here in light mode, so white text on it passes 4.5:1. */
 @media (prefers-color-scheme:light){.mock{--accent:#9A5B00}}
 .mock .btn[disabled]{opacity:1;background:var(--soft);border-color:var(--line);color:var(--muted)}
+.card.mock .btn{min-height:44px}
 .mock .olist a>b,.mock .olist a>span:last-child{white-space:nowrap}
 .mock.run .card{margin:10px 0}
 .mock.run .qhead b{color:var(--ink);font-variant-numeric:tabular-nums}

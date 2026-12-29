@@ -99,8 +99,11 @@ Adaptive testing, domain sprints, ordering and matching items, more forms, new l
 - Two items failed three blind rounds and were deleted and replaced under new ids: mock-2.5-04 by mock-2.5-07, mock-3.10-01 by mock-3.10-05.
 - mock-8.5-06 had passed everything, but part of its stem was printed in the run's own output, so it is replaced by mock-8.5-08.
 - One slot in domain 6 moved from longest to middle right option, since the slot plan went over the 40% rule per file. Each form stays near 26%.
+- The paused sitting is removed only once its result is stored. In a full browser it stays and can be ended again.
+- The Baseline card and other older buttons on Today keep their 42 px height and light accent: not part of this change. The mock parts of Today meet criterion 15.
 
 ## Status (filled in during the run)
 - 2026-12-28: not started. Baseline on `main` 0e0134f: 95 of 95 tests pass, checker 0 errors, 434 questions.
 - 2026-12-28: engine, readiness, checker rules, unit tests and mock bot built and passing on the made-up form (126 of 126 unit tests). Content next.
 - 2026-12-28: all 310 items and the 6 samples written and passed; three forms filled and pinned. 127 of 127 unit tests, checker 0 errors, 0 verdicts missing, bot passes at both sizes. Final review next.
+- 2026-12-28: first final review: PASS with five findings, all fixed (contrast and height of Resume on Today, a full browser at the end, a stale second tab, two soft spots in the bot). 130 of 130 unit tests. Second final review on the fixed code next.

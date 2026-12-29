@@ -34,12 +34,14 @@ const HELP = `(() => {
     m: () => JSON.parse(localStorage.getItem("cissp.mock.v1")),
     pick: ix => { const m = B.m(); document.querySelector('.opt[data-n="' + m.ord[m.a.length].indexOf(String(ix)) + '"]').click(); },
     next: () => document.querySelector("#next").click(),
+    // How many mock items have their stem or explanation on the page, as text or inside an attribute.
+    leak: () => { const t = app.textContent, a = [...app.querySelectorAll("*")].flatMap(e => [...e.attributes].map(x => x.value)).join(" "); return Object.values(MOCKQ).filter(q => [q.q, q.why].some(s => t.includes(s) || a.includes(s))).length; },
     // What is wrong with the page as it stands: sideways scroll, small controls, weak contrast.
-    faults: (contrast = true) => {
+    faults: (contrast = true, root = "#app") => {
       const out = [];
       if (document.documentElement.scrollWidth > innerWidth) out.push("scrolls sideways");
-      for (const b of document.querySelectorAll("#app button,#app a")) if (seen(b) && b.getBoundingClientRect().height < 43.99) out.push("control " + (b.id || b.className || b.tagName) + " is " + b.getBoundingClientRect().height.toFixed(1) + " px");
-      if (contrast) for (const e of document.querySelectorAll("#app *")) {
+      for (const b of document.querySelectorAll(root + " button," + root + " a")) if (seen(b) && b.getBoundingClientRect().height < 43.99) out.push("control " + (b.id || b.className || b.tagName) + " is " + b.getBoundingClientRect().height.toFixed(1) + " px");
+      if (contrast) for (const e of document.querySelectorAll(root + " *")) {
         if (!seen(e) || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
         const a = lum(rgb(getComputedStyle(e).color).slice(0, 3)), b = lum(back(e).slice(0, 3)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         if (k < 4.5) out.push("contrast " + k.toFixed(2) + " on " + e.tagName + "." + e.className);
@@ -110,7 +112,7 @@ export async function mockBot([width, height], openSite) {
 
     step = "held out"; const routes = await ev(`["#home","#five","#drills","#misses","#mixed","#baseline","#results","#map","#session","#listen","#notes","#settings","#mocks","#seq/incident/guided",...SCENES.map(s => "#scene/" + s.id),...DOMAINS.flatMap(d => ["#rate/" + d.n, "#diag/" + d.n]),...BOOK_CH.map(c => "#diag/ch" + c.n),...OBJS.flatMap(o => ["#obj/" + o.id, "#check/" + o.id])]`);
     await ev(`(["1.1","1.2"].forEach(id => { addEv("st", id, { v: 1 }); checkFor(id).forEach(q => addEv("ans", q.id, { ok: 0, cf: 2, t: "1" })); }), 1)`);
-    const leaks = await ev(`(async () => { const hay = Object.values(MOCKQ).flatMap(q => [q.q, q.why].map(esc)), out = []; let n = 0; for (const h of ${JSON.stringify(routes)}) { location.hash = h; await new Promise(r => setTimeout(r, 25)); for (let k = 0; k < 11; k++) { const s = app.innerHTML; n++; if (/Made-up/.test(s) || hay.some(t => s.includes(t))) { out.push(h); break; } const b = document.querySelector("#next") || document.querySelector("#dk"); if (!b || !/five|miss|mixed|check|diag/.test(h)) break; b.click(); } } return { out, n }; })()`);
+    const leaks = await ev(`(async () => { const out = []; let n = 0; for (const h of ${JSON.stringify(routes)}) { location.hash = h; await new Promise(r => setTimeout(r, 25)); for (let k = 0; k < 11; k++) { n++; if (/Made-up/.test(app.innerHTML) || B.leak()) { out.push(h); break; } const b = document.querySelector("#next") || document.querySelector("#dk"); if (!b || !/five|miss|mixed|check|diag/.test(h)) break; b.click(); } } return { out, n }; })()`);
     need(!leaks.out.length, "a mock item shows on " + leaks.out.slice(0, 5)); log.push(`held out: ${routes.length} other routes, ${leaks.n} screens, none holds a mock stem or explanation`);
     await shut();
 
@@ -136,6 +138,8 @@ export async function mockBot([width, height], openSite) {
       need(await ev(`[...document.querySelectorAll('.olist a[href^="#obj/"]')].map(a => a.getAttribute("href").slice(5)).join()`) === "1.9,4.1,1.1", "weakest three"); need(await ev(`[...document.querySelectorAll(".mkrev")].map(e => e.dataset.n).join()`) === "1,9,50,53,56,116", "missed list"); await fine("the result"); await shot(dark ? "result" : "result-light");
       await ev(`(document.querySelector("#mkList").scrollIntoView(), 1)`); await shot(dark ? "review" : "review-light"); await click('[data-f="d4"]'); need(await ev(`document.querySelectorAll(".mkrev").length`) === 16, "domain filter"); await fine("the review"); await click('[data-f="all"]'); need(await ev(`document.querySelectorAll(".mkrev").length`) === 125, "all"); await fine("the whole review");
       if (!dark) { await go("#mock/full-2"); await fine("start screen"); await click("#mkGo"); await fine("an item"); await click('.opt[data-n="0"]'); await fine("a picked item"); await click("#mkEnd"); await fine("the end prompt"); }
+      if (dark) { await go("#mock/full-2"); await click("#mkGo"); }
+      await go("#home"); need(await ev(`!!document.querySelector('.card.hl a[href="#mock/run"]')`), "no resume card on Today"); { const f = await ev(`B.faults(true, '.card:has(a[href="#mock/run"])').concat(B.faults(true, "#mockLine"))`); need(!f.length, "the mock on Today: " + f.join("; ")); }
       await shut(); }
     log.push("seeded result: every number as worked out by hand, filters, contrast at least 4.5:1 in dark and light");
 
@@ -145,10 +149,10 @@ export async function mockBot([width, height], openSite) {
     if (real) { await go("#mock/half-1"); await click("#mkGo"); need(await ev(`document.querySelectorAll(".opt").length`) === 4, "no question offline"); log.push(`offline: ${saved} files saved in one visit; with the server stopped a real mock opens`); await site.close(); site = null;
       step = "every real item"; await open({ made: false, hash: "#mocks" });
       const m = await ev(`(async () => { const bad = []; let n = 0, tall = ["", 0]; for (const f of FORMS) { const ids = f.vs[f.v]; mockStart(f); for (let i = 0; i < ids.length; i++) { const m = B.m(); m.a = "0".repeat(i); m.pick = 0; m.at = Date.now(); localStorage.setItem("cissp.mock.v1", JSON.stringify(m)); drawMock(); n++; const x = B.faults(i % 25 === 0); if (innerWidth >= 1000) { const s = B.oneScreen(); if (s) x.push(s); } if (x.length) bad.push(ids[i] + " " + x.join(", ")); const h = document.querySelector(".run .card").offsetHeight; if (h > tall[1]) tall = [ids[i], h]; } localStorage.removeItem("cissp.mock.v1"); mockOn = false; } return { bad, n, tall }; })()`);
-      need(!m.bad.length, m.bad.length + " of " + m.n + " items: " + m.bad.slice(0, 5).join(" | ")); log.push(`all ${m.n} real items fit ${width} x ${height}: no sideways scroll, controls at least 44 px${width >= 1000 ? ", stem, options, time and Next on one screen" : ""}; tallest ${m.tall.join(", ")} px`);
+      need(m.n === 310, "measured " + m.n + " items, not 310"); need(!m.bad.length, m.bad.length + " of " + m.n + " items: " + m.bad.slice(0, 5).join(" | ")); log.push(`all ${m.n} real items fit ${width} x ${height}: no sideways scroll, controls at least 44 px${width >= 1000 ? ", stem, options, time and Next on one screen" : ""}; tallest ${m.tall.join(", ")} px`);
       // The same search for leaks, on the real pool, after a finished real mock with misses.
-      step = "held out, real pool"; const lk = await ev(`(async () => { addEv("mockstart", "half-1", { id: "realstart001", v: 1 }); addEv("mock", "half-1", { id: "mkrealstart001", x: { a: "1".repeat(60), v: 1, s: "realstart001", b: Date.now(), m: 9, p: 0, out: 0 } }); const hay = Object.values(MOCKQ).flatMap(q => [q.q, q.why].map(esc)); let n = 0; const out = []; for (const h of ${JSON.stringify(routes)}) { location.hash = h; await new Promise(r => setTimeout(r, 15)); for (let k = 0; k < 11; k++) { n++; if (hay.some(t => app.innerHTML.includes(t))) { out.push(h); break; } const b = document.querySelector("#next") || document.querySelector("#dk"); if (!b || !/five|miss|mixed|check|diag/.test(h)) break; b.click(); } } return { out, n }; })()`); need(!lk.out.length, "a mock item shows on " + lk.out.slice(0, 5)); log.push(`held out, real pool: ${lk.n} screens, none holds a mock stem or explanation`);
-    } else log.push("NO REAL FORMS YET: offline sitting and real item measurements not run");
+      step = "held out, real pool"; const lk = await ev(`(async () => { addEv("mockstart", "half-1", { id: "realstart001", v: 1 }); addEv("mock", "half-1", { id: "mkrealstart001", x: { a: "1".repeat(60), v: 1, s: "realstart001", b: Date.now(), m: 9, p: 0, out: 0 } }); let n = 0; const out = []; for (const h of ${JSON.stringify(routes)}) { location.hash = h; await new Promise(r => setTimeout(r, 15)); for (let k = 0; k < 11; k++) { n++; if (B.leak()) { out.push(h); break; } const b = document.querySelector("#next") || document.querySelector("#dk"); if (!b || !/five|miss|mixed|check|diag/.test(h)) break; b.click(); } } return { out, n }; })()`); await go("#mockres/mkrealstart001"); const seenThere = await ev("B.leak()"); need(seenThere === 60, "the search finds " + seenThere + " of the 60 items on their own result page"); need(!lk.out.length, "a mock item shows on " + lk.out.slice(0, 5)); log.push(`held out, real pool: ${lk.n} screens, none holds a mock stem or explanation`);
+    } else need(false, "the site has no forms");
     await shut();
   } catch (e) { await shut().catch(() => {}); console.log(`== ${width} x ${height}, mocks, ${((Date.now() - t0) / 1000).toFixed(0)} s\nFAIL ${e.message}\n${log.join("\n")}\n`); return "FAIL"; }
   console.log(`== ${width} x ${height}, mocks, ${((Date.now() - t0) / 1000).toFixed(0)} s\nPASS all steps\n${log.join("\n")}\n`);

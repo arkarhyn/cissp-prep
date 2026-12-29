@@ -1180,6 +1180,8 @@ function mockGone() {
   setHash(S.mock["mk" + mockId] ? "#mockres/mk" + mockId : "#mocks"); route();
 }
 window.addEventListener("pagehide", () => { if (!mockOn) return; mockTick(); const m = mockLoad(); if (m) { m.off = 1; lsSet(MOCK_KEY, m); } });
+// Another tab saved something: the Mocks pages show what is unseen and what is ready, so they are drawn again.
+window.addEventListener("storage", e => { if (e.key !== EV_KEY || mockOn || (view !== "mocks" && view !== "mock")) return; mergeEv(); derive(); route(); });
 window.addEventListener("pageshow", e => { if (e.persisted && mockOn) { mockOn = false; if (view === "mock") route(); } });
 
 function mockStart(f) {
@@ -1195,8 +1197,13 @@ function mockEnd(m, out) {
   const id = "mk" + m.id;
   mergeEv();
   if (!EV.some(e => e.id === id)) addEv("mock", m.f, { id, x: { a: m.a.padEnd(formIds(form(m.f), m.v).length, "-"), v: m.v, s: m.id, b: m.b, m: Math.round(m.ms / 6e4), p: m.p, out: out ? 1 : 0 } });
+  // The sitting goes only once its result is really stored. In a full browser the room it took may be enough; if not, it stays and can be ended again.
+  const kept = () => { const l = lsGet(EV_KEY, []); return Array.isArray(l) && l.some(e => e && e.id === id); }, sit = localStorage.getItem(MOCK_KEY);
   localStorage.removeItem(MOCK_KEY); mockOn = false;
-  if (view === "mock") { setHash("#mockres/" + id); route(); } else { toast(out ? "Time is up. The mock has ended and its result is saved." : "The mock has ended."); if (view === "home" || view === "mocks") route(); }
+  if (!kept()) saveEv();
+  const safe = kept();
+  if (!safe && sit) try { localStorage.setItem(MOCK_KEY, sit); } catch (e) { /* the toast below says so */ }
+  if (view === "mock") { setHash("#mockres/" + id); route(); } else { toast(!safe ? "The mock has ended, but this browser would not save the result. Export a backup from Settings." : out ? "Time is up. The mock has ended and its result is saved." : "The mock has ended."); if (view === "home" || view === "mocks") route(); }
 }
 function renderMockRun() {
   RUN = null;
@@ -1372,7 +1379,7 @@ function resumeCard() {
   if (run) rows.push({ ttl: quizSet(run.dom).label, sub: `Question ${run.i + 1} of ${run.list.length}`, href: run.fresh });
   const m = lessonPlaces(), id = Object.keys(m).filter(id => S.st[id] !== 1).sort((a, b) => m[b].at - m[a].at)[0];
   if (id) rows.push({ ttl: `Lesson ${id} ${OBJ[id].title}`, sub: `Slide ${m[id].s + 1} of ${DEEP[id].length}`, href: "#obj/" + id });
-  return rows.length ? `<div class="card hl"><div class="dom">Pick up where you left off</div><ul class="drills">${rows.map(x => `<li><div class="grow"><b>${esc(x.ttl)}</b><div class="small muted">${x.sub}</div></div><a class="btn pri" href="${esc(x.href)}">Resume</a></li>`).join("")}</ul></div>` : "";
+  return rows.length ? `<div class="card hl${mk ? " mock" : ""}"><div class="dom">Pick up where you left off</div><ul class="drills">${rows.map(x => `<li><div class="grow"><b>${esc(x.ttl)}</b><div class="small muted">${x.sub}</div></div><a class="btn pri" href="${esc(x.href)}">Resume</a></li>`).join("")}</ul></div>` : "";
 }
 
 /* ---------- Listen (audiobook) ---------- */

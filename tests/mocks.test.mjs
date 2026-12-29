@@ -150,6 +150,21 @@ test("two tabs: a later write from the other tab does not erase the result, and 
   tab2.run(`(addEv("st", "1.1", { v: 1 }), 1)`);
   assert.equal(results(tab2).length, 1); assert.equal(tab2.events.length, 3); assert.equal(saved(w), null);
 });
+test("a full browser: the sitting stays until its result is stored", () => {
+  const w = world(); start(w); play(w, 124); const real = w.ctx.localStorage.setItem, before = saved(w).a;
+  w.ctx.localStorage.setItem = (k, v) => { if (k === "cissp.ev.v1") throw new Error("full"); real(k, v); };
+  place(w, 0).click("#next"); assert.equal(results(w).length, 0); assert.equal(saved(w).a, before, "the sitting is kept");
+  close(w).launch("#mock/run"); place(w, 0).click("#next"); assert.equal(results(w).length, 1); assert.equal(saved(w), null); assert.match(w.text(), /100%/);
+});
+test("a full browser: the room the sitting took is used for the result", () => {
+  const w = world(); start(w); play(w, 124); const real = w.ctx.localStorage.setItem;
+  w.ctx.localStorage.setItem = (k, v) => { if (k === "cissp.ev.v1" && w.mem.has("cissp.mock.v1")) throw new Error("full"); real(k, v); };
+  place(w, 0).click("#next"); assert.equal(results(w).length, 1); assert.equal(saved(w), null);
+});
+test("a form sat in another tab is no longer called unseen on an open start screen", () => {
+  const w = world().launch("#mock/full-1"); assert.match(w.text(), /uses up the unseen attempt/);
+  w.mem.set("cissp.ev.v1", JSON.stringify(sat("full-1", NOW - DAY, 100))); w.on.storage.forEach(f => f({ key: "cissp.ev.v1" })); assert.doesNotMatch(w.text(), /uses up the unseen attempt/);
+});
 test("time running out ends the mock at once, on any page", () => {
   for (const page of ["", "#map"]) {
     const w = start(world(), "half-1"); play(w, 58); w.click('.opt[data-n="0"]'); if (page) w.go(page);

@@ -49,15 +49,15 @@ MOCK_SAMPLES.push(
        "Detection adds valuable visibility, but does not separate the safety system from office risks."] }
 );
 MOCK_SAMPLES.push({ id: "sample-5", obj: "5.2", set: "sample", lv: 2, best: true, trap: false,
-  q: "A school district can afford phishing-resistant security keys for only a small group this year. Its risk assessment says the worst loss would be an intruder destroying student systems together with their backups. Who should get keys FIRST?",
-  c: ["Administrators of the directory and backup systems",
+  q: "A school district can afford phishing-resistant security keys for only a small group this year. Its risk assessment says the worst loss would be an intruder wiping student records beyond any chance of recovery. Who should get keys FIRST?",
+  c: ["Administrators of the directory and storage platforms",
+      "Records office staff who can edit or delete student records",
       "Senior leaders who are frequently impersonated by email",
-      "Payroll staff who can change where salaries are paid",
-      "Teachers who sign in to student systems from home"],
-  why: "Strong authentication should go first where a takeover would cause the loss the assessment ranks worst.",
-  no: ["Leaders are attractive targets, but their accounts usually cannot destroy systems or backups.",
-       "Payroll takeover causes real financial harm, but it is not the loss ranked worst.",
-       "Home sign-in raises exposure, but a teacher account has limited reach."] });
+      "Payroll staff who can change where salaries are paid"],
+  why: "Strong authentication should go first where a takeover could cause the loss the assessment ranks worst. Platform administrators can destroy data and the means of restoring it.",
+  no: ["They can damage records through the application, but such changes can normally be restored from copies they do not control.",
+       "Leaders are attractive targets, but their accounts usually cannot destroy data or the means of restoring it.",
+       "Payroll takeover causes real financial harm, but it is not the loss ranked worst."] });
 MOCK_SAMPLES.push({ id: "sample-6", obj: "6.2", set: "sample", lv: 2, best: true, trap: false,
   q: "A bank's testers must reproduce defects that appear only with realistic combinations of account data. They ask for a copy of the live customer database in the test environment, which has weaker access controls than production. What is BEST?",
   c: ["Provide masked data that preserves the formats and relationships the tests depend on",

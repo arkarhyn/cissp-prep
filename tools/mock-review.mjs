@@ -28,7 +28,9 @@ const read = k => (fs.existsSync(file(k)) ? JSON.parse(fs.readFileSync(file(k), 
 const passed = (list, q) => { const h = hash(q), l = list.filter(v => v.id === q.id && v.h === h); return l.length > 0 && l[l.length - 1].ok; };
 const domOf = q => q.obj.split(".")[0];
 // The shuffle of a blind sheet comes from the item and the round, so picks can be read back without keeping a key.
-const order = (q, round) => [0, 1, 2, 3].sort((a, b) => (sha(hash(q) + round + a) < sha(hash(q) + round + b) ? -1 : 1));
+const order = (h, round) => [0, 1, 2, 3].sort((a, b) => (sha(h + round + a) < sha(h + round + b) ? -1 : 1));
+// A sheet keeps the hashes of the items it was made from beside it: a verdict is about that text, not about what the item says by the time it is recorded.
+const beside = f => f.replace(/\.\w+$/, ".hash.json");
 
 const [cmd, kind, ...rest] = process.argv.slice(2);
 if (cmd === "sheet") {
@@ -40,22 +42,24 @@ if (cmd === "sheet") {
   else write(out, list);
   function write(f, items) {
     let t;
-    if (kind === "blind") t = items.map(q => `[${q.id}]${q.best ? " (best of several)" : ""}\n${q.q}\n${order(q, round).map((ix, i) => `${"ABCD"[i]}. ${q.c[ix]}`).join("\n")}`).join("\n\n");
+    if (kind === "blind") t = items.map(q => `[${q.id}]${q.best ? " (best of several)" : ""}\n${q.q}\n${order(hash(q), round).map((ix, i) => `${"ABCD"[i]}. ${q.c[ix]}`).join("\n")}`).join("\n\n");
     else if (kind === "facts") t = items.map(q => `[${q.id}] objective ${q.obj}, lv ${q.lv}${q.best ? ", best of several" : ""}${q.trap ? ", trap" : ""}\nSTEM: ${q.q}\nKEY: ${q.c[0]}\nWHY: ${q.why}\n${q.no.map((x, i) => `WRONG ${i + 1}: ${q.c[i + 1]}\n  NO ${i + 1}: ${x}`).join("\n")}`).join("\n\n");
     else { // every objective that has an item to judge: its mock items beside everything else on it
       const ids = new Set(items.map(q => q.id)), objs = [...new Set(items.map(q => q.obj))], one = (id, q, a) => `  [${id}] ${q} => ${a}`;
       t = objs.map(o => `## Objective ${o}\nJUDGE THESE\n${items.filter(q => q.obj === o).map(q => `  [${q.id}] ${q.q} => ${q.c[0]} (${q.why})`).join("\n")}\nOTHER MOCK ITEMS\n${POOL.filter(q => q.obj === o && !ids.has(q.id)).map(q => one(q.id, q.q, q.c[0])).join("\n") || "  none"}\nALREADY IN THE APP\n${QUESTIONS.filter(q => q.obj === o && q.set !== "mock").map(q => one(q.id, q.q, q.c[0])).concat(CARDS.filter(c => c.obj === o).map(c => one(c.id, c.q, c.c ? c.c[0] : c.ord.join(" > "))), SCENES.flatMap(s => s.spots.filter(p => p.obj === o).map(p => one(p.id, p.q, p.c[0]))), (DEEP[o] || []).filter(s => s.ex).map((s, i) => `  [deep-${o}-${i + 1}] worked example: ${s.ex}`)).join("\n")}`).join("\n\n");
     }
-    fs.writeFileSync(f, t + "\n"); console.log(`${path.basename(f)}: ${items.length} items, ${Math.round(t.length / 1000)} KB`);
+    fs.writeFileSync(f, t + "\n"); fs.writeFileSync(beside(f), JSON.stringify(Object.fromEntries(items.map(q => [q.id, hash(q)])))); console.log(`${path.basename(f)}: ${items.length} items, ${Math.round(t.length / 1000)} KB`);
   }
 } else if (cmd === "record") {
   // facts and repeat: [{ id, ok }]. blind: [{ id, pick, alt, giveaway, rival, rivalGood }], letters as on the sheet.
-  const [round, f] = rest, got = JSON.parse(fs.readFileSync(f, "utf8")), v = read(kind), fails = [];
+  const [round, f] = rest, got = JSON.parse(fs.readFileSync(f, "utf8")), v = read(kind), fails = [], judged = JSON.parse(fs.readFileSync(beside(f), "utf8")), had = new Set(got.map(x => x.id));
+  const skipped = Object.keys(judged).filter(id => !had.has(id)); if (skipped.length) console.log("not judged: " + skipped.join(", "));
   for (const x of got) {
-    const q = by.get(x.id); if (!q) { console.log("unknown id " + x.id); continue; }
-    const r = { id: q.id, h: hash(q), round: Number(round), ok: x.ok === true };
+    const q = by.get(x.id), h = judged[x.id]; if (!q || !h) { console.log((q ? "not on the sheet: " : "gone from the pool: ") + x.id); continue; }
+    if (h !== hash(q)) console.log("changed since the sheet, still open: " + x.id);
+    const r = { id: q.id, h, round: Number(round), ok: x.ok === true };
     if (kind === "blind") {
-      const key = "ABCD"[order(q, round).indexOf(0)], why = [];
+      const key = "ABCD"[order(h, round).indexOf(0)], why = [];
       if (x.pick !== key) why.push("pick"); if (x.alt) why.push("second answer"); if (x.giveaway) why.push("give-away");
       if (q.best && !(x.rival && x.rival !== x.pick && String(x.rivalGood || "").trim())) why.push("no rival");
       r.ok = !why.length; if (why.length) r.why = why.join(", ");

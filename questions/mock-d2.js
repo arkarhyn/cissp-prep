@@ -81,7 +81,7 @@ QUESTIONS.push(
   no: ["It meets the deadline with protection and a record, but there is time to get approval before the rule is broken.",
        "It may be worth reviewing later, but a permanent rule change is a slow, broad answer to a one-time outage.",
        "It respects the rules, but misses a legal deadline without trying to get the risk properly approved."] },
-{ id: "mock-2.2-04", obj: "2.2", set: "mock", lv: 2, best: true, trap: true,
+{ id: "mock-2.2-04", obj: "2.2", set: "mock", lv: 2, best: true, trap: false,
   q: "Staff in one department keep leaving restricted files on open desks. They are trained and have lockable cabinets. Their head, who took the same training and has read the audit findings, tells the team that deadlines come first. What is MOST likely to fix this?",
   c: ["Senior management holding the head to it",
       "Security staff briefing the head on the risks",

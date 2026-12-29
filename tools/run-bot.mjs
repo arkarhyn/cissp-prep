@@ -10,13 +10,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const EXE = [process.env.BROWSER_EXE, "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/chromium", "/usr/bin/google-chrome"].find(p => p && fs.existsSync(p));
+// Over Remote Desktop the browser would report a touch screen. This makes it a mouse everywhere, which the 44 px check needs.
+const MOUSE = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Opens the site at one size. `script` runs after every page load. Returns { ev, shot, close }.
 export async function openSite({ width, height, script = "", hash = "", dark = true, base = pathToFileURL(path.join(root, "index.html")).href }) {
   if (!EXE) throw new Error("no Edge or Chrome found; set BROWSER_EXE");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cissp-bot-"));
-  const proc = spawn(EXE, ["--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore" });
+  const proc = spawn(EXE, ["--headless=new", "--disable-gpu", "--no-first-run", MOUSE, "--hide-scrollbars", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore" });
   const portFile = path.join(dir, "DevToolsActivePort");
   for (let i = 0; i < 100 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").includes("\n")); i++) await sleep(100);
   const port = fs.readFileSync(portFile, "utf8").split("\n")[0];

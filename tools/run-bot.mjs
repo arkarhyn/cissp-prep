@@ -18,7 +18,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function openSite({ width, height, script = "", hash = "", dark = true, base = pathToFileURL(path.join(root, "index.html")).href }) {
   if (!EXE) throw new Error("no Edge or Chrome found; set BROWSER_EXE");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cissp-bot-"));
-  const proc = spawn(EXE, ["--headless=new", "--disable-gpu", "--no-first-run", MOUSE, "--hide-scrollbars", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore" });
+  // --do-not-de-elevate: from an elevated session the browser otherwise restarts itself, and kill() misses the real one
+  const proc = spawn(EXE, ["--headless=new", "--do-not-de-elevate", "--disable-gpu", "--no-first-run", MOUSE, "--hide-scrollbars", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--remote-debugging-port=0", "--user-data-dir=" + dir, "about:blank"], { stdio: "ignore" });
   const portFile = path.join(dir, "DevToolsActivePort");
   for (let i = 0; i < 100 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").includes("\n")); i++) await sleep(100);
   const port = fs.readFileSync(portFile, "utf8").split("\n")[0];

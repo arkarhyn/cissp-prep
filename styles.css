@@ -224,6 +224,7 @@ textarea{min-height:150px;resize:vertical;line-height:1.5}
 .spread>a.small,.card>a.small,.card>p.small>a{position:relative}
 .spread>a.small::after,.card>a.small::after,.card>p.small>a::after{content:"";position:absolute;inset:-12px 0}
 .steps .grow>a,#list h3>a{display:inline-block;padding:11px 0;margin:-11px 0;position:relative}
+.obj .t>a.small{position:relative}.obj .t>a.small::after{content:"";position:absolute;inset:-13px}
 /* Cards */
 .stem.ask{font-size:21px;font-weight:600;line-height:1.4;margin-bottom:16px}
 .btn.wide{width:100%;min-height:52px}

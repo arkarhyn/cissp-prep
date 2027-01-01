@@ -1576,7 +1576,7 @@ function renderObj(id) {
     <ul class="checklist">${o.topics.map((t, i) => `<li><label><input type="checkbox" data-top="${id}#${i}" ${S.top[id + "#" + i] === 1 ? "checked" : ""}><span>${esc(t)}${gapsFor(id).includes(t) || gapsFor(id)[0] === "*" ? ` <span class="pill" title="Added in the 2024 outline; the 9th edition may not cover it">2024</span>` : ""}</span></label></li>`).join("")}</ul></div>
   <div class="card"><div class="spread"><h2 style="margin:0">In my words</h2><span class="saved" id="saved">${S.note[id] ? "Saved " + fmtDate(S.note[id].at) : ""}</span></div>
     <ul class="prompts">${NOTE_PROMPTS.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
-    <textarea id="note" placeholder="Write it the way you would say it.">${esc(note)}</textarea>
+    <textarea id="note" aria-label="In my words" placeholder="Write it the way you would say it.">${esc(note)}</textarea>
     <p class="small muted">Counts as Explained at 40 characters. Saves as you type${SYNC ? " and syncs to your Sheet" : " on this device"}.</p></div>
   ${dq.length ? `<div class="card"><h2 style="margin-top:0">Diagnostic questions</h2>${dq.map(q => { const a = S.ans[q.id]; return `<details style="margin:8px 0"><summary>${a ? (a.ok ? "Right" : "Missed") + " · " + CF_LBL[a.cf] : "Not answered"}: ${esc(q.q.length > 90 ? q.q.slice(0, 88) + "..." : q.q)}</summary>${a ? `<p class="stem" style="font-size:16px">${esc(q.q)}</p><p><b>Answer:</b> ${esc(q.c[0])}</p>${feedback(q, a)}` : `<p class="small"><a href="#diag/${o.d.n}">Answer it in the diagnostic</a> first.</p>`}</details>`; }).join("")}</div>` : ""}
   <div class="card"><h2 style="margin-top:0">Sources</h2><ul class="small" style="margin:4px 0;padding-left:18px">${["outline"].concat((REFRESH[id] && REFRESH[id].src) || []).filter(k => SOURCES[k]).map(k => `<li><a href="${SOURCES[k].u}" target="_blank" rel="noopener">${esc(SOURCES[k].t)}</a></li>`).join("")}</ul><p class="small muted">Free primary sources. The lessons here are original summaries, not copies.</p></div>`;
@@ -1593,7 +1593,7 @@ function renderObj(id) {
 function renderNotes() {
   const ids = OBJS.filter(o => S.note[o.id] && S.note[o.id].t.trim()).map(o => o.id);
   app.innerHTML = `<h1>Notebook</h1><p class="muted small">Everything you have written in your own words, by objective. ${ids.length} of ${OBJS.length} objectives have notes.</p>
-  <div class="row" style="margin-bottom:8px"><input type="text" id="q" placeholder="Search your notes" style="flex:1;min-width:200px"><button class="btn sm" id="md" ${ids.length ? "" : "disabled"}>Export as Markdown</button></div>
+  <div class="row" style="margin-bottom:8px"><input type="text" id="q" aria-label="Search your notes" placeholder="Search your notes" style="flex:1;min-width:200px"><button class="btn sm" id="md" ${ids.length ? "" : "disabled"}>Export as Markdown</button></div>
   <div id="list">${ids.length ? "" : `<div class="card"><p>No notes yet. Open an objective and write in "In my words".</p><a class="btn" href="#home">Study next</a></div>`}</div>`;
   const draw = f => {
     if (!ids.length) return;
@@ -1616,7 +1616,7 @@ function renderSettings() {
   <div class="card"><h2 style="margin-top:0">Sync across devices</h2>
     ${SYNC ? `<p>Sync is <b>on</b> for this device. ${esc(syncMsg)}</p><div class="row"><button class="btn sm" id="pullNow">Sync now</button><button class="btn sm pri" id="pair">Connect another device</button><button class="btn sm" id="disc">Turn off on this device</button></div>${/^https:\/\/docs\.google\.com\/spreadsheets\//.test(S.sheet || "") ? `<p class="small" style="margin-top:.75rem"><a href="${esc(S.sheet)}" target="_blank" rel="noopener">Open my sync Sheet</a></p>` : ""}<div id="pairOut"></div>`
     : `<p class="small muted">Your progress and notes are saved in this browser only. To use the phone and the computer together, open your sync link once on each device, or paste it here. The sync link comes from your Sheet (see the README).</p>
-      <div class="row"><input type="password" id="link" placeholder="Paste your sync link" style="flex:1;min-width:220px" autocomplete="off"><button class="btn sm pri" id="conn">Connect</button></div>`}
+      <div class="row"><input type="password" id="link" aria-label="Sync link" placeholder="Paste your sync link" style="flex:1;min-width:220px" autocomplete="off"><button class="btn sm pri" id="conn">Connect</button></div>`}
   </div>
   <div class="card"><h2 style="margin-top:0">Backup</h2><p class="small muted">${EV.length} saved actions on this device. A backup file holds your ratings, answers and notes.</p>
     <div class="row"><button class="btn sm" id="exp">Export backup</button><label class="btn sm">Import backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
@@ -1684,6 +1684,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
       const n = shown = document.createElement("div");
       n.textContent = msg + " (click to close)";
       n.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:99;padding:12px 18px;border-radius:10px;font:600 15px system-ui,sans-serif;color:#fff;cursor:pointer;max-width:90vw;background:" + (ok ? "#1d7a46" : "#a3271c");
+      n.tabIndex = 0; n.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") n.remove(); };
       n.onclick = () => n.remove(); document.body.appendChild(n);
     };
     note("Saving the offline copy...", true);

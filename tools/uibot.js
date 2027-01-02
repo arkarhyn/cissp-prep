@@ -203,7 +203,7 @@ const STAGES = [
     for (let i = 2; $(".tile"); i++) await tap(`.tile[data-ix="${i}"]`); need(/1 wrong tap/.test(app.textContent) && EV[EV.length - 1].ok === 0, "the wrong tap was forgotten"); await tap("#next");
     await goto("#home"); need($('.card.hl a[href="#check/1.2"]'), "the half-done check is gone"); await tap('a[href="#check/1.2"]'); need(/2 of 5/.test(app.textContent), "the check did not resume");
     say("closing and reopening keeps a question, a revealed card, a half-tapped card and answered items; the half-done check survives"); } },
-  { name: "Clear this device", seed: () => ({ ev: [A("diag-1.1-a", 1)] }), run: async () => { need(localStorage.getItem(FIVE_KEY), "no saved set"); await goto("#settings"); await tap("#wipe"); await tap("#wipe"); need(!localStorage.getItem(FIVE_KEY) && /Start rating/.test(app.textContent), "the set was not cleared"); say("Clear this device removes the set"); } },
+  { name: "Clear this device", seed: () => ({ ev: [A("diag-1.1-a", 1)] }), run: async () => { need(localStorage.getItem(FIVE_KEY), "no saved set"); await goto("#settings"); await tap("#wipe"); await tap("#wipeSure"); need(EV.length, "a double tap cleared the device"); await wait(600); await tap("#wipeSure"); need(!localStorage.getItem(FIVE_KEY) && /Start rating/.test(app.textContent), "the set was not cleared"); say("Clear this device removes the set"); } },
 
   { name: "choice card", seed: () => ({ ev: right(), [FIVE_KEY]: inSet(CH(), CARDS.filter(c => c.c)[1], CARDS.filter(c => c.c)[2], CARDS.filter(c => c.c)[3]) }), run: async () => {
     const c = CH(), all = () => document.querySelector("main").innerHTML, has = () => c.c.some(x => all().includes(esc(x)));

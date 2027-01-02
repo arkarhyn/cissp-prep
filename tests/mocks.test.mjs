@@ -197,7 +197,7 @@ test("End now takes two taps, and a double tap is not two; under 90% is saved bu
   const ok = start(world()); play(ok, 113); ok.click("#mkEnd"); ok.now += 600; ok.click("#mkSure"); assert.equal(ok.run(`readiness().fulls[0].s.counts`), true, "113 of 125 is over 90%");
 });
 test("Clear this device drops a paused mock", () => {
-  const w = start(world()); w.go("#settings").click("#wipe").click("#wipe"); assert.equal(saved(w), null); tick(w, 2000); assert.equal(saved(w), null);
+  const w = start(world()); w.go("#settings").click("#wipe"); w.now += 600; w.click("#wipeSure"); assert.equal(saved(w), null); tick(w, 2000); assert.equal(saved(w), null);
 });
 
 /* ---------- Criterion 10: every number on the result, worked out by hand ---------- */

@@ -55,9 +55,9 @@ export class World {
     const location = { hash, protocol: "file:", hostname: "", search: "", pathname: "/", href: "file:///" };
     const ctx = {
       console, crypto: globalThis.crypto, URL, Date: FakeDate, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, navigator: {}, scrollTo() {}, matchMedia: () => ({ matches: false }), location,
-      history: { replaceState: (_, __, h) => { location.hash = h[0] === "#" ? h : ""; } },
+      history: { replaceState: (_, __, h) => { location.hash = h.includes("#") ? h.slice(h.indexOf("#")) : ""; } },
       localStorage: { getItem: k => (w.mem.has(k) ? w.mem.get(k) : null), setItem: (k, v) => w.mem.set(k, String(v)), removeItem: k => w.mem.delete(k) },
-      fetch: async (url, o) => { await new Promise(r => setImmediate(r)); if (!w.server) throw new Error("offline"); const j = o ? w.server.post(...(b => (w.sent.push(b.events), [b.events, b.key]))(JSON.parse(o.body))) : w.server.get(decodeURIComponent(/key=([^&]*)/.exec(url)[1])); return { json: async () => JSON.parse(JSON.stringify(j)) }; },
+      fetch: async (url, o) => { await new Promise(r => setImmediate(r)); const s = w.sheets ? w.sheets[url.split("?")[0]] : w.server; if (!s) throw new Error("offline"); const j = o ? s.post(...(b => (w.sent.push(b.events), [b.events, b.key]))(JSON.parse(o.body))) : s.get(decodeURIComponent(/key=([^&]*)/.exec(url)[1])); return { json: async () => JSON.parse(JSON.stringify(j)) }; },
       document: { ...listen, body: make("body"), createElement: make, visibilityState: "visible", querySelector: s => (s === "#app" ? app : make("x")), querySelectorAll: () => [] }, ...listen
     };
     ctx.window = ctx; this.ctx = vm.createContext(ctx); this.app = app; this.on = on;

@@ -303,11 +303,42 @@ test("sync: 100 refused events at the head do not block the rest, and get one re
   w.launch("#settings"); await w.wait(); await w.wait("flush()"); await w.wait("flush()"); assert.equal(tries(), once + 1); assert.equal(w.run("syncState"), "ok"); assert.equal(w.events.length, 130);
 });
 
+/* ---------- Changing Sheets ---------- */
+const SHEET = c => `https://script.google.com/macros/s/${c}/exec`, LINK = c => `#sync=${SHEET(c)}%7C${KEY}`, sizes = (...l) => l.map(s => s.get().rows.length);
+const two = () => { const a = loadScript(), b = loadScript(), w = world([ans(DIAG[0], 1, 2), ...allDiag(), ev("day", "2026-12-20")]); w.sheets = { [SHEET("aaa")]: a, [SHEET("bbb")]: b }; return { a, b, w, all: w.events.length }; };
+test("sync: a new Sheet gets the full history, by link after turning sync off and for a device that had already changed", async () => {
+  const { a, b, w, all } = two(); await w.launch(LINK("aaa")).wait(); assert.deepEqual(sizes(a, b), [all, 0]);
+  w.go("#settings").click("#disc"); await w.go(LINK("bbb")).wait(); assert.deepEqual(sizes(a, b), [all, all]); assert.equal(w.run("pending().length"), 0);
+  const c = loadScript(), old = world(w.events, { store: { "cissp.sync.v1": { url: SHEET("ccc"), key: KEY }, "cissp.ack.v1": w.events.map(e => e.id), "cissp.api.v1": 2 } });
+  old.sheets = { [SHEET("ccc")]: c }; await old.launch("#settings").wait(); assert.equal(sizes(c)[0], all);
+  const sent = old.sent.length; await old.launch("#settings").wait(); assert.equal(old.sent.length, sent, "once, not at every launch");
+});
+test("sync: a link to a different Sheet asks first, the same Sheet does not", async () => {
+  const { a, b, w, all } = two(); await w.launch(LINK("aaa")).wait();
+  await w.go(LINK("bbb")).wait(); assert.deepEqual(sizes(a, b), [all, 0], "nothing sent yet"); assert.equal(w.get("cissp.sync.v1").url, SHEET("aaa"));
+  assert.match(w.text(), /different Sheet/); assert.ok(!w.ctx.location.hash.includes("sync="), "the key leaves the address");
+  w.click("#swNo"); assert.match(w.text(), /Sync is on/); assert.equal(w.get("cissp.sync.v1").url, SHEET("aaa"));
+  await w.go(LINK("bbb")).wait(); await w.click("#swYes").wait(); assert.equal(w.get("cissp.sync.v1").url, SHEET("bbb")); assert.deepEqual(sizes(a, b), [all, all]);
+  await w.go(LINK("bbb")).wait(); assert.ok(!w.has("#swYes"));
+});
+test("sync: an answer from the old Sheet that arrives after the change does not count for the new one", async () => {
+  const { a, b, w, all } = two(); w.mem.set("cissp.sync.v1", JSON.stringify({ url: SHEET("aaa"), key: KEY })); w.launch("#settings");
+  await w.wait(`(flush(), connect({ url: "${SHEET("bbb")}", key: "${KEY}" }))`); assert.equal(sizes(b)[0], all); assert.equal(w.run("pending().length"), 0);
+});
+
 /* ---------- 14 and Clear ---------- */
 test("today's session shows with one objective unrated, and with only one rated", () => {
   for (const l of [OBJS.slice(1), OBJS.slice(0, 1)]) assert.match(world(l.map(id => ev("rate", id, { v: 1 }))).launch().go("#home").text(), /Today's session/);
 });
 test("Clear this device removes the set", () => {
-  const w = world([ans(DIAG[0], 1, 2)]).launch(); assert.ok(w.get("cissp.five.v1")); w.go("#settings").click("#wipe").click("#wipe");
+  const w = world([ans(DIAG[0], 1, 2)]).launch(); assert.ok(w.get("cissp.five.v1")); w.go("#settings").click("#wipe"); w.now += 600; w.click("#wipeSure");
   assert.equal(w.get("cissp.five.v1"), null); assert.equal(w.view(), "home"); assert.match(w.text(), /Start rating/);
+});
+test("Clear this device: a double tap clears nothing, and the question says what would be lost", async () => {
+  const s = loadScript(), log = [ans(DIAG[0], 1, 2), ans(DIAG[1], 1, 2)], w = synced(log, s).launch("#settings"); await w.wait(); w.run(`(EV.push(${JSON.stringify(ans(DIAG[2], 1, 2))}), saveEv(), 1)`);
+  w.click("#wipe"); w.click(w.has("#wipe") ? "#wipe" : "#wipeSure"); assert.equal((w.events || []).length, 3);
+  assert.match(w.text(), /not yet in your Sheet: 1 of 3/); assert.ok(w.app.querySelector("#wipeExp").onclick);
+  w.click("#wipeNo"); assert.ok(!w.has("#wipeSure")); assert.equal(w.events.length, 3);
+  w.click("#wipe"); w.now += 600; w.click("#wipeSure"); assert.equal(w.events, null); assert.equal(w.get("cissp.sync.v1"), null);
+  const off = world(log).launch("#settings"); off.click("#wipe"); assert.match(off.text(), /Sync is off/); assert.match(off.text(), /on this device: 2/);
 });

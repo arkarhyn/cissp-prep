@@ -50,6 +50,7 @@ const EV_KEY = "cissp.ev.v1", ACK_KEY = "cissp.ack.v1", SYNC_KEY = "cissp.sync.v
 const RUN_KEY = "cissp.run.v1", LEARN_KEY = "cissp.learn.v1", RECALL_KEY = "cissp.recall.v1", SEQ_KEY = "cissp.seq.v1", FIVE_KEY = "cissp.five.v1", SEEN_KEY = "cissp.fb.v1";
 // What the sync script last said it can do, and the ids it refused.
 const API_KEY = "cissp.api.v1", REFUSED_KEY = "cissp.refused.v1";
+const ACK_URL_KEY = "cissp.ackurl.v1"; // the Sheet that the saved ids in ACK_KEY are in
 const MOCK_KEY = "cissp.mock.v1"; // the mock exam in progress. It never expires.
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast("This browser would not save. Export a backup from Settings."); } };
@@ -209,6 +210,14 @@ let flushing = false, flushTimer = 0, syncState = "local", syncMsg = "";
 const NEEDS_API2 = new Set(["card", "why", "day", "scn", "mockstart", "mock"]);
 const held = e => API < 2 && NEEDS_API2.has(e.k);
 const pending = () => EV.filter(e => !ACKED.has(e.id) && !REFUSED.has(e.id) && !held(e));
+const saveAck = () => { lsSet(ACK_KEY, Array.from(ACKED)); lsSet(ACK_URL_KEY, SYNC.url); };
+// What one Sheet has saved or refused says nothing about another. With a new one, every action is sent again;
+// the script skips those it already has.
+function useSheet() {
+  if (lsGet(ACK_URL_KEY, "") === SYNC.url) return;
+  ACKED = new Set(); REFUSED = new Set(); API = 0;
+  saveAck(); lsSet(REFUSED_KEY, []); lsSet(API_KEY, 0);
+}
 function setApi(j) { const v = Number(j.api) || 1; if (v !== API) { API = v; lsSet(API_KEY, API); } }
 let retried = false; // refused events get one more try per launch
 function setSync(s, msg) {
@@ -225,10 +234,12 @@ async function flush(opts) {
   const again = retried ? [] : EV.filter(e => REFUSED.has(e.id) && !ACKED.has(e.id) && !held(e));
   if (!pending().length && !again.length) { setSync("ok"); return; }
   flushing = true;
+  const to = SYNC; // sync can be turned off or moved to another Sheet while an answer is on its way
   const lost = new Set(); // sent, but neither saved nor refused by name
   const send = async batch => {
-    const r = await fetch(SYNC.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: SYNC.key, events: batch }), keepalive: !!(opts && opts.keepalive) && JSON.stringify(batch).length < 60000 });
+    const r = await fetch(to.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: to.key, events: batch }), keepalive: !!(opts && opts.keepalive) && JSON.stringify(batch).length < 60000 });
     const j = await r.json();
+    if (SYNC !== to) return;
     if (!j.ok) throw new Error(j.error || "rejected");
     setApi(j);
     // The script lists a refused event under `done` as well, so `rejected` is read first.
@@ -238,21 +249,24 @@ async function flush(opts) {
       else if (yes.has(e.id)) { ACKED.add(e.id); REFUSED.delete(e.id); }
       else lost.add(e.id);
     }
-    lsSet(ACK_KEY, Array.from(ACKED)); lsSet(REFUSED_KEY, Array.from(REFUSED));
+    saveAck(); lsSet(REFUSED_KEY, Array.from(REFUSED));
   };
   try {
-    for (let p; (p = pending().filter(e => !lost.has(e.id))).length;) await send(p.slice(0, 100));
-    if (again.length) { retried = true; for (let i = 0; i < again.length; i += 100) await send(again.slice(i, i + 100)); }
+    for (let p; SYNC === to && (p = pending().filter(e => !lost.has(e.id))).length;) await send(p.slice(0, 100));
+    if (again.length) { retried = true; for (let i = 0; SYNC === to && i < again.length; i += 100) await send(again.slice(i, i + 100)); }
+    if (SYNC !== to) return;
     if (lost.size) throw new Error("not acknowledged");
     setSync("ok", "Synced " + new Date().toLocaleTimeString());
-  } catch (e) { setSync("err", "Sync failed: " + e.message + ". Will retry."); }
-  finally { flushing = false; }
+  } catch (e) { if (SYNC === to) setSync("err", "Sync failed: " + e.message + ". Will retry."); }
+  finally { flushing = false; if (SYNC && SYNC !== to) flush(); }
 }
 async function pull() {
   if (!SYNC) return false;
+  const to = SYNC;
   try {
-    const r = await fetch(SYNC.url + "?key=" + encodeURIComponent(SYNC.key) + "&t=" + Date.now());
+    const r = await fetch(to.url + "?key=" + encodeURIComponent(to.key) + "&t=" + Date.now());
     const j = await r.json();
+    if (SYNC !== to) return false;
     if (!j.ok) throw new Error(j.error || "rejected");
     setApi(j);
     const have = evIds(); let added = 0;
@@ -275,10 +289,10 @@ async function pull() {
       if (x && typeof x === "object") e.x = x;
       EV.push(e); added++;
     }
-    saveEv(); lsSet(ACK_KEY, Array.from(ACKED)); derive();
+    saveEv(); saveAck(); derive();
     setSync("ok", "Pulled " + new Date().toLocaleTimeString());
     return added > 0;
-  } catch (e) { setSync("err", "Could not reach the Sheet: " + e.message); return false; }
+  } catch (e) { if (SYNC === to) setSync("err", "Could not reach the Sheet: " + e.message); return false; }
 }
 function parseSyncLink(s) {
   s = String(s || "").trim();
@@ -289,7 +303,7 @@ function parseSyncLink(s) {
   return { url, key };
 }
 async function connect(cfg) {
-  SYNC = cfg; lsSet(SYNC_KEY, SYNC);
+  SYNC = cfg; lsSet(SYNC_KEY, SYNC); useSheet();
   await pull();
   if (syncState === "err") return false;
   await flush();
@@ -366,6 +380,18 @@ async function handleSyncHash(h) {
   const cfg = parseSyncLink("#" + h);
   history.replaceState(null, "", location.pathname + location.search + "#settings");
   if (!cfg) { toast("That sync link is not valid."); route(); return; }
+  if (SYNC && SYNC.url !== cfg.url) renderSwitch(cfg); else await connectLink(cfg);
+}
+function renderSwitch(cfg) {
+  view = "settings";
+  app.innerHTML = `<h1>Switch to a different Sheet?</h1><div class="card"><p>This device already syncs, and this link goes to a <b>different Sheet</b>.</p>
+    <p>If you switch, the ${EV.length} actions saved here are copied to the new Sheet, and what the new Sheet holds is added here. Your current Sheet keeps its copy.</p>
+    <p class="small muted">Switch only if this link is your own.</p>
+    <div class="row"><button class="btn pri" id="swNo">Keep my current Sheet</button><button class="btn" id="swYes">Switch</button></div></div>`;
+  $("#swNo", app).onclick = route;
+  $("#swYes", app).onclick = () => connectLink(cfg);
+}
+async function connectLink(cfg) {
   toast("Connecting to your Sheet...");
   const ok = await connect(cfg);
   toast(ok ? "Sync is on for this device." : "Saved the link, but the Sheet did not answer. Check Settings.");
@@ -1609,7 +1635,9 @@ function renderNotes() {
 }
 
 /* ---------- Settings ---------- */
-function renderSettings() {
+// `ask`: when Clear was first tapped. The question then takes the button's place.
+function renderSettings(ask = 0) {
+  const unsent = EV.filter(e => !ACKED.has(e.id)).length;
   app.innerHTML = `<h1>Settings</h1>
   <div class="card"><h2 style="margin-top:0">Exam date</h2><p class="small muted">Drives the countdown and weekly pace on Today.</p>
     <div class="row"><input type="date" id="exam" value="${esc(S.exam)}" style="max-width:220px"><button class="btn sm" id="saveExam">Save</button></div></div>
@@ -1621,7 +1649,8 @@ function renderSettings() {
   <div class="card"><h2 style="margin-top:0">Backup</h2><p class="small muted">${EV.length} saved actions on this device. A backup file holds your ratings, answers and notes.</p>
     <div class="row"><button class="btn sm" id="exp">Export backup</button><label class="btn sm">Import backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
   <div class="card"><h2 style="margin-top:0">Start over on this device</h2><p class="small muted">Clears everything saved in this browser. Your Sheet keeps its copy; turning sync back on restores it.</p>
-    <button class="btn sm" id="wipe">Clear this device</button></div>
+    ${ask ? `<p role="alert"><b>Clear this device?</b> ${!SYNC ? `Sync is off. Saved actions on this device: ${EV.length}. Clearing may lose them for good.` : unsent ? `Actions not yet in your Sheet: ${unsent} of ${EV.length}. Clearing loses them for good.` : "Everything here is already in your Sheet."}</p>
+    <div class="row"><button class="btn sm pri" id="wipeExp">Export backup</button><button class="btn sm" id="wipeNo">Keep everything</button><button class="btn sm" id="wipeSure">Yes, clear it</button></div>` : `<button class="btn sm" id="wipe">Clear this device</button>`}</div>
   <p class="small muted">Outline version ${OUTLINE.version}, effective ${OUTLINE.effective}. ISC2 replaces it on ${OUTLINE.supersededBy}. ${QUESTIONS.length} questions loaded.</p>`;
   $("#saveExam", app).onclick = () => { const v = $("#exam", app).value; if (v !== S.exam) addEv("cfg", "exam", { t: v }); toast(v ? "Exam date saved." : "Exam date cleared."); };
   if (SYNC) {
@@ -1646,7 +1675,8 @@ function renderSettings() {
       const ok = await connect(cfg); toast(ok ? "Sync is on." : "Saved, but the Sheet did not answer."); renderSettings();
     };
   }
-  $("#exp", app).onclick = () => download(`cissp-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: "cissp-prep", v: 1, events: EV }), "application/json");
+  const backup = () => download(`cissp-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: "cissp-prep", v: 1, events: EV }), "application/json");
+  $("#exp", app).onclick = backup;
   $("#imp", app).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -1655,10 +1685,12 @@ function renderSettings() {
       saveEv(); derive(); scheduleFlush(); toast(`Imported ${n} actions.`); renderSettings();
     } catch (err) { toast("That file is not a backup from this app."); }
   };
-  const wipe = $("#wipe", app);
-  wipe.onclick = () => {
-    if (!wipe.dataset.arm) { wipe.dataset.arm = "1"; wipe.textContent = "Tap again to clear"; setTimeout(() => { wipe.dataset.arm = ""; wipe.textContent = "Clear this device"; }, 4000); return; }
-    [EV_KEY, ACK_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY, MOCK_KEY].forEach(k => localStorage.removeItem(k));
+  if (!ask) { $("#wipe", app).onclick = () => renderSettings(Date.now()); return; }
+  $("#wipeExp", app).onclick = backup;
+  $("#wipeNo", app).onclick = () => renderSettings();
+  $("#wipeSure", app).onclick = () => {
+    if (Date.now() - ask < 500) return; // a double tap is one tap
+    [EV_KEY, ACK_KEY, ACK_URL_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY, MOCK_KEY].forEach(k => localStorage.removeItem(k));
     EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; SC = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; mockOn = false; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };
 }
@@ -1669,7 +1701,7 @@ setSync("local");
 // The first page shown: no address, or the #home that older home-screen icons open, means "start".
 // Any later #home means Today.
 if (/^#?(home|five)?$/.test(location.hash)) launch(); else route();
-if (SYNC) pull().then(afterPull);
+if (SYNC) { useSheet(); pull().then(afterPull); }
 
 /* ---------- Offline copy (sw.js) ---------- */
 // Lets the site open with no connection, e.g. on a plane. Progress made offline waits in this

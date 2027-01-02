@@ -389,7 +389,7 @@ function renderSwitch(cfg) {
     <p class="small muted">Switch only if this link is your own.</p>
     <div class="row"><button class="btn pri" id="swNo">Keep my current Sheet</button><button class="btn" id="swYes">Switch</button></div></div>`;
   $("#swNo", app).onclick = route;
-  $("#swYes", app).onclick = () => connectLink(cfg);
+  $("#swYes", app).onclick = () => { app.innerHTML = `<h1>Connecting to the new Sheet...</h1>`; connectLink(cfg); };
 }
 async function connectLink(cfg) {
   toast("Connecting to your Sheet...");
@@ -1635,9 +1635,17 @@ function renderNotes() {
 }
 
 /* ---------- Settings ---------- */
+// What clearing would lose, read from storage: another open tab may have saved, synced or changed Sheets.
+function clearNote() {
+  mergeEv(); derive();
+  const cfg = lsGet(SYNC_KEY, null), sent = new Set(cfg && lsGet(ACK_URL_KEY, "") === cfg.url ? lsGet(ACK_KEY, []) : []);
+  const unsent = EV.filter(e => !sent.has(e.id)).length;
+  return !cfg ? `Sync is off. Saved actions on this device: ${EV.length}. Clearing may lose them for good.`
+    : unsent ? `Actions not confirmed in your Sheet: ${unsent} of ${EV.length}. Clearing may lose them for good.` : "Everything here is already in your Sheet.";
+}
 // `ask`: when Clear was first tapped. The question then takes the button's place.
 function renderSettings(ask = 0) {
-  const unsent = EV.filter(e => !ACKED.has(e.id)).length;
+  const note = ask ? clearNote() : "";
   app.innerHTML = `<h1>Settings</h1>
   <div class="card"><h2 style="margin-top:0">Exam date</h2><p class="small muted">Drives the countdown and weekly pace on Today.</p>
     <div class="row"><input type="date" id="exam" value="${esc(S.exam)}" style="max-width:220px"><button class="btn sm" id="saveExam">Save</button></div></div>
@@ -1649,7 +1657,7 @@ function renderSettings(ask = 0) {
   <div class="card"><h2 style="margin-top:0">Backup</h2><p class="small muted">${EV.length} saved actions on this device. A backup file holds your ratings, answers and notes.</p>
     <div class="row"><button class="btn sm" id="exp">Export backup</button><label class="btn sm">Import backup<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
   <div class="card"><h2 style="margin-top:0">Start over on this device</h2><p class="small muted">Clears everything saved in this browser. Your Sheet keeps its copy; turning sync back on restores it.</p>
-    ${ask ? `<p role="alert"><b>Clear this device?</b> ${!SYNC ? `Sync is off. Saved actions on this device: ${EV.length}. Clearing may lose them for good.` : unsent ? `Actions not yet in your Sheet: ${unsent} of ${EV.length}. Clearing loses them for good.` : "Everything here is already in your Sheet."}</p>
+    ${ask ? `<p role="alert"><b>Clear this device?</b> ${note}</p>
     <div class="row"><button class="btn sm pri" id="wipeExp">Export backup</button><button class="btn sm" id="wipeNo">Keep everything</button><button class="btn sm" id="wipeSure">Yes, clear it</button></div>` : `<button class="btn sm" id="wipe">Clear this device</button>`}</div>
   <p class="small muted">Outline version ${OUTLINE.version}, effective ${OUTLINE.effective}. ISC2 replaces it on ${OUTLINE.supersededBy}. ${QUESTIONS.length} questions loaded.</p>`;
   $("#saveExam", app).onclick = () => { const v = $("#exam", app).value; if (v !== S.exam) addEv("cfg", "exam", { t: v }); toast(v ? "Exam date saved." : "Exam date cleared."); };
@@ -1690,6 +1698,7 @@ function renderSettings(ask = 0) {
   $("#wipeNo", app).onclick = () => renderSettings();
   $("#wipeSure", app).onclick = () => {
     if (Date.now() - ask < 500) return; // a double tap is one tap
+    if (clearNote() !== note) { renderSettings(Date.now()); return; } // the count changed since it was shown
     [EV_KEY, ACK_KEY, ACK_URL_KEY, SYNC_KEY, RUN_KEY, LEARN_KEY, RECALL_KEY, SEQ_KEY, FIVE_KEY, SEEN_KEY, API_KEY, REFUSED_KEY, MOCK_KEY].forEach(k => localStorage.removeItem(k));
     EV = []; ACKED = new Set(); SYNC = null; RUN = null; FIVE = null; ENDED = null; SC = null; API = 0; REFUSED = new Set(); LEARN = { id: "", tier: "", slide: 0 }; mockOn = false; derive(); setSync("local"); toast("Cleared."); location.hash = "#home";
   };

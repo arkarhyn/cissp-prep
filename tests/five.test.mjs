@@ -319,6 +319,7 @@ test("sync: a link to a different Sheet asks first, the same Sheet does not", as
   assert.match(w.text(), /different Sheet/); assert.ok(!w.ctx.location.hash.includes("sync="), "the key leaves the address");
   w.click("#swNo"); assert.match(w.text(), /Sync is on/); assert.equal(w.get("cissp.sync.v1").url, SHEET("aaa"));
   await w.go(LINK("bbb")).wait(); await w.click("#swYes").wait(); assert.equal(w.get("cissp.sync.v1").url, SHEET("bbb")); assert.deepEqual(sizes(a, b), [all, all]);
+  await w.go(LINK("aaa")).wait(); w.lastHash = w.ctx.location.hash; w.click("#swYes"); assert.ok(!w.has("#swNo"), "no way back is offered once the switch has begun"); await w.wait(); await w.go(LINK("bbb")).wait(); await w.click("#swYes").wait();
   await w.go(LINK("bbb")).wait(); assert.ok(!w.has("#swYes"));
 });
 test("sync: an answer from the old Sheet that arrives after the change does not count for the new one", async () => {
@@ -337,8 +338,16 @@ test("Clear this device removes the set", () => {
 test("Clear this device: a double tap clears nothing, and the question says what would be lost", async () => {
   const s = loadScript(), log = [ans(DIAG[0], 1, 2), ans(DIAG[1], 1, 2)], w = synced(log, s).launch("#settings"); await w.wait(); w.run(`(EV.push(${JSON.stringify(ans(DIAG[2], 1, 2))}), saveEv(), 1)`);
   w.click("#wipe"); w.click(w.has("#wipe") ? "#wipe" : "#wipeSure"); assert.equal((w.events || []).length, 3);
-  assert.match(w.text(), /not yet in your Sheet: 1 of 3/); assert.ok(w.app.querySelector("#wipeExp").onclick);
+  assert.match(w.text(), /your Sheet: 1 of 3/); assert.ok(w.app.querySelector("#wipeExp").onclick);
   w.click("#wipeNo"); assert.ok(!w.has("#wipeSure")); assert.equal(w.events.length, 3);
   w.click("#wipe"); w.now += 600; w.click("#wipeSure"); assert.equal(w.events, null); assert.equal(w.get("cissp.sync.v1"), null);
   const off = world(log).launch("#settings"); off.click("#wipe"); assert.match(off.text(), /Sync is off/); assert.match(off.text(), /on this device: 2/);
+});
+test("Clear this device: answers saved by another open tab are counted, and a changed count asks again", async () => {
+  const s = loadScript(), w = synced([ans(DIAG[0], 1, 2)], s).launch("#settings"); await w.wait();
+  const other = i => w.mem.set("cissp.ev.v1", JSON.stringify([...w.events, ans(DIAG[i], 1, 2)]));
+  other(1); w.click("#wipe"); assert.match(w.text(), /your Sheet: 1 of 2/);
+  other(2); w.now += 600; w.click("#wipeSure"); assert.equal((w.events || []).length, 3, "nothing cleared"); assert.match(w.text(), /your Sheet: 2 of 3/);
+  w.mem.set("cissp.sync.v1", JSON.stringify({ url: "y", key: KEY })); w.click("#wipeNo").click("#wipe"); assert.match(w.text(), /your Sheet: 3 of 3/, "the other tab changed Sheets");
+  w.now += 600; w.click("#wipeSure"); assert.equal(w.events, null);
 });
